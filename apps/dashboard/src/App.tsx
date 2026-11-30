@@ -289,7 +289,7 @@ export default function App() {
               <Route
                 path="/night-audit"
                 element={
-                  <RoleGuard allowedRoles={['admin', 'manager', 'general_manager']}>
+                  <RoleGuard allowedRoles={['admin', 'manager', 'general_manager', 'front_office', 'front_desk']}>
                     <NightAudit />
                   </RoleGuard>
                 }

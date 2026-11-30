@@ -56,11 +56,11 @@ type NavSection = {
 };
 
 const DEPT_ALLOWED_ROUTES: Record<string, string[]> = {
-  admin: ['/', '/admin-panel', '/manager-panel', '/front-office-panel', '/tariff-settings', '/departments', '/current-guests', '/front-desk', '/reservations', '/guests', '/rooms', '/rooms/types', '/housekeeping', '/staff', '/folios', '/guest-history', '/direct-bookings', '/direct-bookings/pending', '/direct-bookings/approved', '/direct-bookings/rejected', '/direct-bookings/history', '/reports', '/settings'],
-  manager: ['/', '/admin-panel', '/manager-panel', '/front-office-panel', '/tariff-settings', '/departments', '/staff', '/current-guests', '/front-desk', '/reservations', '/guests', '/rooms', '/rooms/types', '/housekeeping', '/direct-bookings', '/direct-bookings/pending', '/direct-bookings/approved', '/direct-bookings/history', '/reports', '/settings', '/folios', '/guest-history'],
-  front_office: ['/', '/front-office-panel', '/tariff-settings', '/departments', '/current-guests', '/front-desk', '/reservations', '/guests', '/rooms', '/rooms/types', '/guest-history', '/direct-bookings', '/direct-bookings/pending', '/direct-bookings/approved', '/direct-bookings/history', '/folios'],
+  admin: ['/', '/admin-panel', '/manager-panel', '/front-office-panel', '/tariff-settings', '/departments', '/current-guests', '/front-desk', '/reservations', '/guests', '/rooms', '/rooms/types', '/housekeeping', '/staff', '/folios', '/guest-history', '/night-audit', '/direct-bookings', '/direct-bookings/pending', '/direct-bookings/approved', '/direct-bookings/rejected', '/direct-bookings/history', '/reports', '/settings'],
+  manager: ['/', '/admin-panel', '/manager-panel', '/front-office-panel', '/tariff-settings', '/departments', '/staff', '/current-guests', '/front-desk', '/reservations', '/guests', '/rooms', '/rooms/types', '/housekeeping', '/direct-bookings', '/direct-bookings/pending', '/direct-bookings/approved', '/direct-bookings/history', '/reports', '/settings', '/folios', '/guest-history', '/night-audit'],
+  front_office: ['/', '/front-office-panel', '/tariff-settings', '/departments', '/current-guests', '/front-desk', '/reservations', '/guests', '/rooms', '/rooms/types', '/guest-history', '/night-audit', '/direct-bookings', '/direct-bookings/pending', '/direct-bookings/approved', '/direct-bookings/history', '/folios'],
   housekeeping: ['/', '/departments', '/rooms', '/rooms/types', '/housekeeping', '/staff'],
-  accounts: ['/', '/departments', '/folios', '/guest-history', '/reports'],
+  accounts: ['/', '/departments', '/folios', '/guest-history', '/night-audit', '/reports'],
 };
 
 const NAV_SECTIONS: NavSection[] = [
@@ -82,6 +82,7 @@ const NAV_SECTIONS: NavSection[] = [
       { to: '/staff', icon: Briefcase, labelKey: 'Staff & 3 Shifts', permission: 'admin.users.manage' },
       { to: '/folios', icon: Receipt, labelKey: 'Folios & Billing', permission: 'folios.read' },
       { to: '/guest-history', icon: History, labelKey: 'Guest History', permission: 'guests.read' },
+      { to: '/night-audit', icon: Moon, labelKey: '🌙 Night Audit', permission: 'dashboard.view' },
     ],
   },
   {
