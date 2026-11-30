@@ -2687,14 +2687,19 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
           folio = newFolioRows && newFolioRows[0];
         }
 
-        const roomRate = Number(res.room_rate || res.rate_amount || res.total_amount || 0);
-        if (roomRate > 0) {
+        const totalExpected = Number(res.total_amount || 0);
+        const nights = Math.max(1, Number(res.nights || 1));
+        const dailyRoomRate = Math.round((Number(res.base_amount || res.total_amount || 0) / nights) * 100) / 100;
+
+        if (dailyRoomRate > 0) {
           const currentCharges = Number(folio?.total_charges || 0);
           const currentPayments = Number(folio?.total_payments || 0);
-          const updatedCharges = currentCharges + roomRate;
-          const updatedBalance = updatedCharges - currentPayments;
+          
+          // Only post charge if the folio has not already reached the reservation total amount
+          const updatedCharges = Math.min(totalExpected, currentCharges + dailyRoomRate);
+          const updatedBalance = Math.max(0, updatedCharges - currentPayments);
 
-          if (folio?.id) {
+          if (folio?.id && updatedCharges !== currentCharges) {
             await supabaseFetch(`/folios?id=eq.${folio.id}`, {
               method: 'PATCH',
               body: JSON.stringify({
@@ -2706,9 +2711,9 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
           }
 
           roomChargesPosted++;
-          totalPostedRevenue += roomRate;
+          totalPostedRevenue += dailyRoomRate;
           // 5% GST breakdown: 2.5% CGST + 2.5% SGST
-          const gstPortion = Math.round((roomRate - (roomRate / 1.05)) * 100) / 100;
+          const gstPortion = Math.round((dailyRoomRate - (dailyRoomRate / 1.05)) * 100) / 100;
           totalTaxAmount += gstPortion;
         }
       }
