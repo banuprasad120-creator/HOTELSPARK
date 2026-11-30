@@ -232,7 +232,8 @@ function FolioList() {
     return list;
   }, [staysList, statusTab, searchQuery]);
 
-  const handleStayUpdated = (_updatedStay: StoredStay) => {
+  const handleStayUpdated = (updatedStay: StoredStay) => {
+    setSelectedStayForInvoice((prev) => (prev && prev.id === updatedStay.id ? updatedStay : prev));
     refetchStays();
     queryClient.invalidateQueries({ queryKey: ['folios'] });
     queryClient.invalidateQueries({ queryKey: ['stays'] });

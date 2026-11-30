@@ -498,7 +498,7 @@ export default function BillInvoiceModal({
                       <td className="py-1.5 px-2 border-r border-black text-left font-medium">Room Charges</td>
                       <td className="py-1.5 px-1 border-r border-black font-mono">996311</td>
                       <td className="py-1.5 px-1 border-r border-black">{nights}</td>
-                      <td className="py-1.5 px-1.5 border-r border-black text-right">{taxableRoomCharges.toFixed(2)}</td>
+                      <td className="py-1.5 px-1.5 border-r border-black text-right">{(taxableRoomCharges / nights).toFixed(2)}</td>
                       <td className="py-1.5 px-1.5 border-r border-black text-right">{taxableRoomCharges.toFixed(2)}</td>
                       <td className="py-1.5 px-1.5 border-r border-black text-right">{discount.toFixed(2)}</td>
                       <td className="py-1.5 px-1.5 border-r border-black text-right">{taxableRoomCharges.toFixed(2)}</td>
