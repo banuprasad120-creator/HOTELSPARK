@@ -406,7 +406,6 @@ export default function WalkInCheckInModal({ open, onClose, onSuccess }: WalkInC
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Suresh"
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-telivity-teal focus:ring-1 focus:ring-telivity-teal"
@@ -416,7 +415,6 @@ export default function WalkInCheckInModal({ open, onClose, onSuccess }: WalkInC
                 <label className="block text-xs font-medium text-gray-600 mb-1">Last Name</label>
                 <input
                   type="text"
-                  placeholder="e.g. Kumar"
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-telivity-teal focus:ring-1 focus:ring-telivity-teal"
@@ -430,7 +428,6 @@ export default function WalkInCheckInModal({ open, onClose, onSuccess }: WalkInC
                 <input
                   type="tel"
                   required
-                  placeholder="e.g. 9876543210"
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-telivity-teal focus:ring-1 focus:ring-telivity-teal"
@@ -440,7 +437,6 @@ export default function WalkInCheckInModal({ open, onClose, onSuccess }: WalkInC
                 <label className="block text-xs font-medium text-gray-600 mb-1">Email Address (Optional)</label>
                 <input
                   type="email"
-                  placeholder="guest@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-telivity-teal focus:ring-1 focus:ring-telivity-teal"
@@ -466,7 +462,6 @@ export default function WalkInCheckInModal({ open, onClose, onSuccess }: WalkInC
                 <label className="block text-xs font-medium text-gray-600 mb-1">ID Document Number</label>
                 <input
                   type="text"
-                  placeholder="e.g. 1234 5678 9012"
                   value={idProofNumber}
                   onChange={(e) => setIdProofNumber(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
@@ -548,7 +543,6 @@ export default function WalkInCheckInModal({ open, onClose, onSuccess }: WalkInC
               <label className="block text-xs font-medium text-gray-600 mb-1">Guest Residential Address</label>
               <input
                 type="text"
-                placeholder="City, State, Country"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"

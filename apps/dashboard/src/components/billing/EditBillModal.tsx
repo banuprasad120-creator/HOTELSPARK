@@ -245,7 +245,6 @@ export default function EditBillModal({
                   type="text"
                   value={guestName}
                   onChange={(e) => setGuestName(e.target.value)}
-                  placeholder="e.g. Mr. JMD Inayathulla"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -255,7 +254,6 @@ export default function EditBillModal({
                   type="text"
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
-                  placeholder="+91 98765 43210"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -265,7 +263,6 @@ export default function EditBillModal({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="guest@example.com"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -276,7 +273,6 @@ export default function EditBillModal({
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="plot no 78, Road no 6, Sailajapori colony, LB nagar, Hyderabad"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -286,7 +282,6 @@ export default function EditBillModal({
                   type="text"
                   value={stateName}
                   onChange={(e) => setStateName(e.target.value)}
-                  placeholder="Telangana"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -297,7 +292,6 @@ export default function EditBillModal({
                   type="text"
                   value={guestGstin}
                   onChange={(e) => setGuestGstin(e.target.value)}
-                  placeholder="36AABFK5489N1Z0"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs font-mono uppercase focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -322,7 +316,6 @@ export default function EditBillModal({
                   type="text"
                   value={sourceOfSupply}
                   onChange={(e) => setSourceOfSupply(e.target.value)}
-                  placeholder="Karimnagar"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -350,7 +343,6 @@ export default function EditBillModal({
                   type="text"
                   value={roomTypeName}
                   onChange={(e) => setRoomTypeName(e.target.value)}
-                  placeholder="Budget / Deluxe / Suite"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -360,7 +352,6 @@ export default function EditBillModal({
                   type="text"
                   value={rateType}
                   onChange={(e) => setRateType(e.target.value)}
-                  placeholder="Budget / EP / CP"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -496,7 +487,6 @@ export default function EditBillModal({
                   type="text"
                   value={cashierName}
                   onChange={(e) => setCashierName(e.target.value)}
-                  placeholder="madhu"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -507,7 +497,6 @@ export default function EditBillModal({
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="e.g. Paid in full at checkout / corporate bill"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>
@@ -561,7 +550,6 @@ export default function EditBillModal({
                   type="text"
                   value={paymentReference}
                   onChange={(e) => setPaymentReference(e.target.value)}
-                  placeholder="e.g. CARD: ****8005 or UPI Ref# 38192"
                   className="w-full bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-telivity-teal outline-hidden"
                 />
               </div>

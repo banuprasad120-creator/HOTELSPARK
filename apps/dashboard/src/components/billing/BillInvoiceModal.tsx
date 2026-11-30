@@ -359,7 +359,6 @@ export default function BillInvoiceModal({
                   type="text"
                   value={customRemark}
                   onChange={(e) => setCustomRemark(e.target.value)}
-                  placeholder="e.g. Corporate B2B billing"
                   className="w-full bg-white border border-gray-300 rounded px-2.5 py-1 text-xs"
                 />
               </div>

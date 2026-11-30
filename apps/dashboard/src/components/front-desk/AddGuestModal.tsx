@@ -247,7 +247,6 @@ export default function AddGuestModal({ isOpen, onClose, onSuccess, preselectedR
                   required
                   value={guestName}
                   onChange={(e) => setGuestName(e.target.value)}
-                  placeholder="e.g. Ramesh Kumar"
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-telivity-teal text-xs"
                 />
               </div>
@@ -261,7 +260,6 @@ export default function AddGuestModal({ isOpen, onClose, onSuccess, preselectedR
                   required
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
-                  placeholder="+91 98490 00000"
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-telivity-teal text-xs font-medium"
                 />
               </div>
@@ -272,7 +270,6 @@ export default function AddGuestModal({ isOpen, onClose, onSuccess, preselectedR
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="guest@example.com"
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-telivity-teal text-xs"
                 />
               </div>
@@ -283,7 +280,6 @@ export default function AddGuestModal({ isOpen, onClose, onSuccess, preselectedR
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="House/Flat number, Street, Landmark"
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-telivity-teal text-xs"
                 />
               </div>
@@ -341,7 +337,6 @@ export default function AddGuestModal({ isOpen, onClose, onSuccess, preselectedR
                   type="text"
                   value={guestGstin}
                   onChange={(e) => setGuestGstin(e.target.value.toUpperCase())}
-                  placeholder="e.g. 36AABCU9603R1ZM"
                   maxLength={15}
                   className="w-full sm:w-1/2 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-telivity-teal text-xs uppercase font-mono tracking-wider"
                 />
@@ -377,7 +372,6 @@ export default function AddGuestModal({ isOpen, onClose, onSuccess, preselectedR
                   type="text"
                   value={idProofNumber}
                   onChange={(e) => setIdProofNumber(e.target.value)}
-                  placeholder="e.g. 4512 8901 2345"
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-telivity-teal text-xs font-mono"
                 />
               </div>
@@ -627,7 +621,6 @@ export default function AddGuestModal({ isOpen, onClose, onSuccess, preselectedR
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Extra pillows requested, Corporate billing, Late checkout discussed"
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-telivity-teal text-xs"
             />
           </div>
