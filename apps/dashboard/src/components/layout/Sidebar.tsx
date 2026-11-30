@@ -156,6 +156,7 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
             { to: '/current-guests', icon: UsersRound, labelKey: '👥 In-House Guests' },
             { to: '/folios', icon: Receipt, labelKey: '🧾 Billing & Invoices' },
             { to: '/guest-history', icon: History, labelKey: '📜 Guest Stay History' },
+            { to: '/night-audit', icon: Moon, labelKey: '🌙 Night Audit' },
             { to: '/cashier', icon: Banknote, labelKey: '💳 Payments & Refunds' },
             { to: '/staff', icon: Briefcase, labelKey: '👔 Employees & Credentials' },
             { to: '/reports', icon: BarChart3, labelKey: '📊 Reports & Analytics' },
@@ -176,6 +177,7 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
             { to: '/current-guests', icon: Users, labelKey: '👥 In-House & Checkout' },
             { to: '/folios', icon: Receipt, labelKey: '🧾 Folios & Billing' },
             { to: '/guest-history', icon: History, labelKey: '📜 Guest Stay History' },
+            { to: '/night-audit', icon: Moon, labelKey: '🌙 Night Audit' },
             { to: '/reports', icon: BarChart3, labelKey: '📊 Occupancy & Revenue' },
           ],
         },
@@ -190,6 +192,7 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
             { to: '/rooms', icon: DoorOpen, labelKey: '🚪 Available Rooms Rack' },
             { to: '/current-guests', icon: Users, labelKey: '👥 In-House Guests' },
             { to: '/guest-history', icon: History, labelKey: '🧾 Checkout & Past Bills' },
+            { to: '/night-audit', icon: Moon, labelKey: '🌙 Night Audit' },
           ],
         },
       ];

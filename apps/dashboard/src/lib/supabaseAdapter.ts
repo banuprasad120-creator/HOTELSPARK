@@ -2638,13 +2638,13 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
       // Step 1: Pre-audit checks - fetch active in-house reservations & pending departures/arrivals
       const [inHouseRes, expectedArrivals, allRooms, propRows] = await Promise.all([
         supabaseFetch<any[]>(
-          `/reservations?select=*,guest:guests(*),room:rooms(*)&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})&status=in.(checked_in,in_house)`
+          `/reservations?select=*,guest:guests(*),room:rooms(*)&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})&status=in.(checked_in,stayover,due_out)`
         ),
         supabaseFetch<any[]>(
-          `/reservations?select=*,guest:guests(*)&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})&status=in.(confirmed,guaranteed)&arrival_date=lte.${businessDate}`
+          `/reservations?select=*,guest:guests(*)&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})&status=in.(pending,confirmed)&arrival_date=lte.${businessDate}`
         ),
         supabaseFetch<any[]>(
-          `/rooms?select=id,status,room_number,room_type_id&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})`
+          `/rooms?select=id,status,number,room_type_id&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})`
         ),
         supabaseFetch<any[]>(
           `/hotels?id=eq.${propertyId}&select=id,name,settings&limit=1`
@@ -2666,6 +2666,7 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
         
         // If folio doesn't exist, create one
         if (!folio) {
+          const roomNumberStr = res.room?.number || 'NA';
           const newFolioRows = await supabaseFetch<any[]>(`/folios`, {
             method: 'POST',
             body: JSON.stringify({
@@ -2673,7 +2674,7 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
               property_id: propertyId,
               reservation_id: res.id,
               guest_id: res.guest_id,
-              folio_number: `FOL-${businessDate.replace(/-/g, '')}-${res.room?.room_number || 'NA'}`,
+              folio_number: `FOL-${businessDate.replace(/-/g, '')}-${roomNumberStr}`,
               type: 'guest',
               status: 'open',
               total_charges: 0,
