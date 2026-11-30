@@ -241,8 +241,15 @@ export default function InHouseGuests() {
                       <span className="font-medium text-telivity-navy">
                         {new Date(guest.expectedCheckoutTime).toLocaleDateString('en-IN', { dateStyle: 'short' })}
                       </span>
-                      <div className="text-[10px] text-telivity-mid-grey">
-                        {guest.nights} Night{guest.nights > 1 ? 's' : ''}
+                      <div className="flex items-center gap-1 mt-0.5">
+                        <span className="text-[10px] text-telivity-mid-grey">
+                          {guest.nights} Night{guest.nights > 1 ? 's' : ''}
+                        </span>
+                        {guest.isAutoExtended ? (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                            Auto-Extended (+{guest.overstayNights || 1}d)
+                          </span>
+                        ) : null}
                       </div>
                     </td>
 

@@ -134,6 +134,8 @@ export interface StoredStay {
   paymentReference?: string;
   paymentStatus?: 'paid' | 'partially_paid' | 'unpaid' | string;
   stayStatus: 'in_house' | 'checked_out' | 'confirmed';
+  isAutoExtended?: boolean;
+  overstayNights?: number;
   billNumber?: string;
   cashierName?: string;
   notes?: string;
@@ -346,14 +348,54 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
     const inv = (invoices || []).find((i) => i.reservation_id === r.id);
     const doc = (guestDocs || []).find((d) => d.guest_id === r.guest_id);
 
-    const totalPaid =
+    let totalPaid =
       folio?.total_payments != null
         ? Number(folio.total_payments)
         : resPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
-    const totalAmount = Number(inv?.total_amount ?? folio?.total_charges ?? r.total_amount ?? 0);
-    const balance = Math.max(0, Number(folio?.balance ?? Math.max(0, totalAmount - totalPaid)));
-    const nights = Math.max(1, Number(r.nights || 1));
+    let totalAmount = Number(inv?.total_amount ?? folio?.total_charges ?? r.total_amount ?? 0);
+    let balance = Math.max(0, Number(folio?.balance ?? Math.max(0, totalAmount - totalPaid)));
+    let nights = Math.max(1, Number(r.nights || 1));
     const perNight = nights > 0 ? Math.round((Number(r.base_amount || r.total_amount || 0) / nights) * 100) / 100 : 0;
+
+    // Automatic Stay Rollover after 1 Day + 2 Hours Checkout Grace Period:
+    // Check-out time at Hotel Spark is 11:00 AM.
+    // If guest is in-house (checked_in, stayover, due_out) and current time is past departure_date + 11:00 AM + 2 hours (i.e. past 13:00 / 1:00 PM),
+    // automatically extend stay to next day (+1 night tariff) and roll expected checkout date to next day.
+    let isAutoExtended = false;
+    let overstayNights = 0;
+    let effectiveDepartureDate = r.departure_date;
+    const isActiveInHouse = r.status === 'checked_in' || r.status === 'stayover' || r.status === 'due_out';
+
+    if (isActiveInHouse && r.departure_date) {
+      try {
+        // Departure checkout deadline is 11:00 AM + 2 hours grace = 13:00 (1:00 PM) IST
+        const depGraceDeadline = new Date(`${r.departure_date}T13:00:00.000+05:30`).getTime();
+        const nowTime = Date.now();
+        if (nowTime > depGraceDeadline) {
+          // Calculate how many days past the departure date
+          const msPassed = nowTime - depGraceDeadline;
+          const additionalDays = Math.max(1, Math.ceil(msPassed / (24 * 60 * 60 * 1000)));
+          isAutoExtended = true;
+          overstayNights = additionalDays;
+          nights = nights + additionalDays;
+
+          // Compute new rolled departure date: departure_date + additionalDays
+          const depDateObj = new Date(`${r.departure_date}T00:00:00.000+05:30`);
+          depDateObj.setDate(depDateObj.getDate() + additionalDays);
+          const yyyy = depDateObj.getFullYear();
+          const mm = String(depDateObj.getMonth() + 1).padStart(2, '0');
+          const dd = String(depDateObj.getDate()).padStart(2, '0');
+          effectiveDepartureDate = `${yyyy}-${mm}-${dd}`;
+
+          // Add daily room rate for extended nights
+          const extraRoomTariff = perNight * additionalDays;
+          totalAmount = totalAmount + extraRoomTariff;
+          balance = Math.max(0, totalAmount - totalPaid);
+        }
+      } catch (err) {
+        // fallback silently
+      }
+    }
 
     const regData = guest.registration_data || {};
     const guestFullName = [guest.first_name, guest.last_name].filter(Boolean).join(' ').trim();
@@ -381,7 +423,7 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
       idProofFrontUrl: doc?.file_url || regData.idProofFrontUrl || '',
       idProofBackUrl: doc?.storage_path || regData.idProofBackUrl || '',
       checkInTime: r.checked_in_at || `${r.arrival_date}T12:00:00.000Z`,
-      expectedCheckoutTime: `${r.departure_date}T11:00:00.000Z`,
+      expectedCheckoutTime: `${effectiveDepartureDate}T11:00:00.000Z`,
       actualCheckoutTime: r.checked_out_at || undefined,
       nights,
       adults: Number(r.adults || 1),
@@ -405,6 +447,8 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
           : r.status === 'confirmed' || r.status === 'pending' || r.status === 'assigned'
             ? 'confirmed'
             : 'in_house',
+      isAutoExtended,
+      overstayNights,
       billNumber: inv?.invoice_number || (folio?.folio_number?.startsWith('INV-SPARK-') ? folio.folio_number : 'INV-SPARK-001'),
       cashierName: inv?.cashier_name || undefined,
       notes: r.special_requests || r.notes || '',
