@@ -136,6 +136,7 @@ export interface StoredStay {
   stayStatus: 'in_house' | 'checked_out' | 'confirmed';
   isAutoExtended?: boolean;
   overstayNights?: number;
+  currentDayOfStay?: number;
   billNumber?: string;
   cashierName?: string;
   notes?: string;
@@ -366,6 +367,19 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
     let effectiveDepartureDate = r.departure_date;
     const isActiveInHouse = r.status === 'checked_in' || r.status === 'stayover' || r.status === 'due_out';
 
+    // Calculate current day of stay (Day 1 on arrival date, Day 2 next day, etc.)
+    let currentDayOfStay = 1;
+    if (r.arrival_date) {
+      try {
+        const arrDate = new Date(`${r.arrival_date}T00:00:00.000+05:30`);
+        const nowDate = new Date();
+        const diffDays = Math.floor((nowDate.getTime() - arrDate.getTime()) / (24 * 60 * 60 * 1000));
+        currentDayOfStay = Math.max(1, diffDays + 1);
+      } catch {
+        currentDayOfStay = 1;
+      }
+    }
+
     if (isActiveInHouse && r.departure_date) {
       try {
         // Departure checkout deadline is 11:00 AM + 2 hours grace = 13:00 (1:00 PM) IST
@@ -449,6 +463,7 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
             : 'in_house',
       isAutoExtended,
       overstayNights,
+      currentDayOfStay,
       billNumber: inv?.invoice_number || (folio?.folio_number?.startsWith('INV-SPARK-') ? folio.folio_number : 'INV-SPARK-001'),
       cashierName: inv?.cashier_name || undefined,
       notes: r.special_requests || r.notes || '',
@@ -2091,10 +2106,35 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
       const disc = Number(body.discount ?? res.discount_amount ?? 0);
       const total = Math.max(0, base + extras - disc);
 
+      // Handle departure date update if nights or expectedCheckoutTime was modified
+      let departureDate = res.departure_date;
+      if (body.expectedCheckoutTime) {
+        try {
+          const d = new Date(body.expectedCheckoutTime);
+          if (!isNaN(d.getTime())) {
+            departureDate = d.toISOString().slice(0, 10);
+          }
+        } catch {
+          // ignore
+        }
+      } else if (body.nights != null && res.arrival_date) {
+        try {
+          const arr = new Date(`${res.arrival_date}T00:00:00.000+05:30`);
+          arr.setDate(arr.getDate() + nights);
+          const y = arr.getFullYear();
+          const m = String(arr.getMonth() + 1).padStart(2, '0');
+          const day = String(arr.getDate()).padStart(2, '0');
+          departureDate = `${y}-${m}-${day}`;
+        } catch {
+          // ignore
+        }
+      }
+
       await supabaseFetch(`/reservations?id=eq.${stayId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           nights,
+          departure_date: departureDate,
           base_amount: base,
           extra_charges: extras,
           discount_amount: disc,

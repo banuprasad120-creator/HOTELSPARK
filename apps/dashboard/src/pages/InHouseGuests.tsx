@@ -228,9 +228,16 @@ export default function InHouseGuests() {
 
                     {/* Check In */}
                     <td className="py-3 px-4">
-                      <span className="font-medium text-telivity-navy">
-                        {new Date(guest.checkInTime).toLocaleDateString('en-IN', { dateStyle: 'short' })}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-telivity-navy">
+                          {new Date(guest.checkInTime).toLocaleDateString('en-IN', { dateStyle: 'short' })}
+                        </span>
+                        {guest.currentDayOfStay && guest.currentDayOfStay > 1 ? (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-purple-50 text-purple-700 border border-purple-200">
+                            Day {guest.currentDayOfStay}
+                          </span>
+                        ) : null}
+                      </div>
                       <div className="text-[10px] text-telivity-mid-grey">
                         {new Date(guest.checkInTime).toLocaleTimeString('en-IN', { timeStyle: 'short' })}
                       </div>

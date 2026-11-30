@@ -472,9 +472,16 @@ function FolioList() {
                     {/* Duration */}
                     <td className="py-3 px-4 text-[11px]">
                       <div>{checkInDate} → {checkOutDate}</div>
-                      <span className="text-gray-500 font-medium">
-                        {stay.nights} Night{stay.nights > 1 ? 's' : ''} • {stay.adults || 1}A / {stay.children || 0}C
-                      </span>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="text-gray-500 font-medium">
+                          {stay.nights} Night{stay.nights > 1 ? 's' : ''} • {stay.adults || 1}A / {stay.children || 0}C
+                        </span>
+                        {stay.currentDayOfStay && stay.currentDayOfStay > 1 ? (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-purple-50 text-purple-700 border border-purple-200">
+                            Day {stay.currentDayOfStay}
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
 
                     {/* Total Bill */}

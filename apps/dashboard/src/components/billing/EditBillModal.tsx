@@ -146,6 +146,19 @@ export default function EditBillModal({
 
     try {
       setSaving(true);
+
+      const parseSafeIso = (val: string | undefined): string | undefined => {
+        if (!val) return undefined;
+        // Check if DD-MM-YYYY or DD-MM-YYYY HH:mm format
+        if (/^\d{2}-\d{2}-\d{4}/.test(val)) {
+          const [d, m, yAndTime] = val.split('-');
+          const [y, time] = yAndTime.trim().split(/\s+/);
+          return new Date(`${y}-${m}-${d}${time ? `T${time}:00.000Z` : 'T00:00:00.000Z'}`).toISOString();
+        }
+        const d = new Date(val);
+        return isNaN(d.getTime()) ? undefined : d.toISOString();
+      };
+
       const payload: Partial<StoredStay> = {
         guestName: guestName.trim(),
         mobile: mobile.trim(),
@@ -159,9 +172,9 @@ export default function EditBillModal({
         nights: Number(nights) || 1,
         adults: Number(adults) || 1,
         children: Number(children) || 0,
-        checkInTime: new Date(checkInTime).toISOString(),
-        expectedCheckoutTime: new Date(checkoutTime).toISOString(),
-        actualCheckoutTime: stay.stayStatus === 'checked_out' ? new Date(checkoutTime).toISOString() : undefined,
+        checkInTime: parseSafeIso(checkInTime) || new Date().toISOString(),
+        expectedCheckoutTime: parseSafeIso(checkoutTime) || new Date(Date.now() + 86400000).toISOString(),
+        actualCheckoutTime: stay.stayStatus === 'checked_out' ? (parseSafeIso(checkoutTime) || new Date().toISOString()) : undefined,
         source: source.trim(),
         sourceOfSupply: sourceOfSupply.trim(),
         pricePerNight: Number(pricePerNight) || 0,
