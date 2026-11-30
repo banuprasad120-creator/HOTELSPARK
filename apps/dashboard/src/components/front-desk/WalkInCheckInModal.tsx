@@ -748,11 +748,38 @@ export default function WalkInCheckInModal({ open, onClose, onSuccess }: WalkInC
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Advance Amount Paid *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-gray-600">Advance Amount Paid (₹) *</label>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setAdvancePaid(0)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition border ${
+                        advancePaid === 0
+                          ? 'bg-rose-50 text-rose-700 border-rose-300'
+                          : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      Without Advance (₹0)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdvancePaid(grandTotal)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition border ${
+                        advancePaid === grandTotal && grandTotal > 0
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                          : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      With Advance (Full)
+                    </button>
+                  </div>
+                </div>
                 <input
                   type="number"
+                  min="0"
                   value={advancePaid}
-                  onChange={(e) => setAdvancePaid(Number(e.target.value))}
+                  onChange={(e) => setAdvancePaid(Math.max(0, Number(e.target.value)))}
                   className="w-full rounded-lg border border-teal-500 bg-teal-50/30 px-3 py-2 text-sm font-bold text-gray-900"
                 />
               </div>

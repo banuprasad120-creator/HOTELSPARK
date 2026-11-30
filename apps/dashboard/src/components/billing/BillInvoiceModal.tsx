@@ -406,7 +406,7 @@ export default function BillInvoiceModal({
                     <span className="w-28 sm:w-32 font-bold shrink-0">Bill To Address</span>
                     <span className="shrink-0 mr-1">:</span>
                     <span className="flex-1 whitespace-pre-line">
-                      {currentStay.address || 'plot no 78, Road no 6\nSailajapori colony, L.B nagar\nHyderabad'}
+                      {currentStay.address || currentStay.city || 'Karimnagar, Telangana'}
                     </span>
                   </div>
                   <div className="flex">
@@ -414,11 +414,13 @@ export default function BillInvoiceModal({
                     <span className="shrink-0 mr-1">:</span>
                     <span>{currentStay.state || 'Telangana'}</span>
                   </div>
-                  <div className="flex">
-                    <span className="w-28 sm:w-32 font-bold shrink-0">Bill To</span>
-                    <span className="shrink-0 mr-1">:</span>
-                    <span className="font-mono">{currentStay.guestGstin || '36AABFK5489N1Z0'}</span>
-                  </div>
+                  {currentStay.guestGstin ? (
+                    <div className="flex">
+                      <span className="w-28 sm:w-32 font-bold shrink-0">Bill To (GSTIN)</span>
+                      <span className="shrink-0 mr-1">:</span>
+                      <span className="font-mono">{currentStay.guestGstin}</span>
+                    </div>
+                  ) : null}
                   <div className="flex">
                     <span className="w-28 sm:w-32 font-bold shrink-0">Source</span>
                     <span className="shrink-0 mr-1">:</span>

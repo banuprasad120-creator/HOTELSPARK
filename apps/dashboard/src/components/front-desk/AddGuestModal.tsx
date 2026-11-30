@@ -598,10 +598,25 @@ export default function AddGuestModal({ isOpen, onClose, onSuccess, preselectedR
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setAdvancePaid(totalAmount)}
-                  className="px-2.5 py-1 text-[11px] bg-white border border-telivity-teal/40 rounded-lg font-medium text-telivity-teal hover:bg-telivity-teal/10 transition"
+                  onClick={() => setAdvancePaid(0)}
+                  className={`px-2.5 py-1 text-[11px] rounded-lg font-bold transition border ${
+                    advancePaid === 0
+                      ? 'bg-rose-50 text-rose-700 border-rose-300'
+                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+                  }`}
                 >
-                  100% Full Payment
+                  Without Advance (₹0)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdvancePaid(totalAmount)}
+                  className={`px-2.5 py-1 text-[11px] rounded-lg font-bold transition border ${
+                    advancePaid === totalAmount && totalAmount > 0
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                      : 'bg-white border border-telivity-teal/40 text-telivity-teal hover:bg-telivity-teal/10'
+                  }`}
+                >
+                  With Advance (Full)
                 </button>
                 <button
                   type="button"
