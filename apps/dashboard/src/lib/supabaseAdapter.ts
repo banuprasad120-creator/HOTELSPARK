@@ -339,6 +339,44 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
     ).catch(() => []),
   ]);
 
+  // Build deterministic sequential invoice numbering across all reservations
+  // Stays with an existing invoice in `invoices` table retain their invoice_number.
+  // Stays without an invoice get a unique, chronological INV-SPARK-XXX number.
+  const sortedReservations = [...(reservations || [])].sort((a, b) => {
+    const timeA = new Date(a.created_at || a.arrival_date || 0).getTime();
+    const timeB = new Date(b.created_at || b.arrival_date || 0).getTime();
+    return timeA - timeB;
+  });
+
+  const reservationInvoiceMap = new Map<string, string>();
+  let nextSeqCounter = 1;
+
+  // First pass: register existing invoice numbers from invoices table
+  for (const r of sortedReservations) {
+    const existingInv = (invoices || []).find((i) => i.reservation_id === r.id);
+    if (existingInv?.invoice_number && /^INV-SPARK-\d+$/.test(existingInv.invoice_number)) {
+      reservationInvoiceMap.set(r.id, existingInv.invoice_number);
+      const num = parseInt(existingInv.invoice_number.replace('INV-SPARK-', ''), 10);
+      if (num >= nextSeqCounter) {
+        nextSeqCounter = num + 1;
+      }
+    }
+  }
+
+  // Second pass: assign sequential invoice numbers to remaining reservations
+  for (const r of sortedReservations) {
+    if (!reservationInvoiceMap.has(r.id)) {
+      const existingInv = (invoices || []).find((i) => i.reservation_id === r.id);
+      if (existingInv?.invoice_number) {
+        reservationInvoiceMap.set(r.id, existingInv.invoice_number);
+      } else {
+        const generatedNum = `INV-SPARK-${String(nextSeqCounter).padStart(3, '0')}`;
+        reservationInvoiceMap.set(r.id, generatedNum);
+        nextSeqCounter++;
+      }
+    }
+  }
+
   const stays: StoredStay[] = (reservations || []).map((r) => {
     const guest = r.guest || {};
     const room = r.room || {};
@@ -464,7 +502,7 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
       isAutoExtended,
       overstayNights,
       currentDayOfStay,
-      billNumber: inv?.invoice_number || (folio?.folio_number?.startsWith('INV-SPARK-') ? folio.folio_number : 'INV-SPARK-001'),
+      billNumber: inv?.invoice_number || (folio?.folio_number?.startsWith('INV-SPARK-') ? folio.folio_number : (reservationInvoiceMap.get(r.id) || 'INV-SPARK-001')),
       cashierName: inv?.cashier_name || undefined,
       notes: r.special_requests || r.notes || '',
     };
