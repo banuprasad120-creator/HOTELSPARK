@@ -20,6 +20,7 @@ import {
   X,
   AlertTriangle,
   Download,
+  Edit3,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useProperty } from '../context/PropertyContext';
@@ -28,6 +29,7 @@ import type { StoredStay } from '../lib/supabaseAdapter';
 import AddGuestModal from '../components/front-desk/AddGuestModal';
 import CheckoutModal from '../components/front-desk/CheckOutModal';
 import BillInvoiceModal from '../components/billing/BillInvoiceModal';
+import EditBillModal from '../components/billing/EditBillModal';
 import { triggerDownload } from '../components/guests/AadhaarViewerModal';
 
 export default function InHouseGuests() {
@@ -39,6 +41,7 @@ export default function InHouseGuests() {
   const [addGuestOpen, setAddGuestOpen] = useState(false);
   const [checkoutStay, setCheckoutStay] = useState<StoredStay | null>(null);
   const [invoiceStay, setInvoiceStay] = useState<StoredStay | null>(null);
+  const [editStay, setEditStay] = useState<StoredStay | null>(null);
   const [detailsStay, setDetailsStay] = useState<StoredStay | null>(null);
   const [idDocStay, setIdDocStay] = useState<StoredStay | null>(null);
   const [addPaymentStay, setAddPaymentStay] = useState<StoredStay | null>(null);
@@ -318,6 +321,15 @@ export default function InHouseGuests() {
                         </button>
 
                         <button
+                          onClick={() => setEditStay(guest)}
+                          className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-telivity-navy font-bold text-xs transition"
+                          title="Edit Full Bill (Nights, Rates, Extra Charges, Discount, Payments, Remarks)"
+                        >
+                          <Edit3 size={13} />
+                          <span>Edit</span>
+                        </button>
+
+                        <button
                           onClick={() => setDetailsStay(guest)}
                           className="p-1.5 rounded-lg border border-gray-200 text-telivity-slate hover:bg-gray-100 transition"
                           title="View Guest & Stay Details"
@@ -391,6 +403,24 @@ export default function InHouseGuests() {
           onClose={() => setInvoiceStay(null)}
           onStayUpdated={(updatedStay) => {
             queryClient.invalidateQueries({ queryKey: ['stays'] });
+            setInvoiceStay(updatedStay);
+          }}
+        />
+      )}
+
+      {/* Modal 3b: Edit Full Bill Modal */}
+      {editStay && (
+        <EditBillModal
+          stay={editStay}
+          isOpen={Boolean(editStay)}
+          onClose={() => setEditStay(null)}
+          onSave={(updatedStay) => {
+            queryClient.invalidateQueries({ queryKey: ['stays'] });
+            setEditStay(null);
+          }}
+          onSaveAndPrint={(updatedStay) => {
+            queryClient.invalidateQueries({ queryKey: ['stays'] });
+            setEditStay(null);
             setInvoiceStay(updatedStay);
           }}
         />
