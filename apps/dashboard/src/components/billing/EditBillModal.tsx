@@ -187,6 +187,8 @@ export default function EditBillModal({
         paymentMethod: paymentMethod.trim(),
         paymentReference: paymentReference.trim(),
         paymentStatus: calculated.balance <= 0 ? 'paid' : ((advancePaid + previousPayments) > 0 ? 'partially_paid' : 'unpaid'),
+        gstRate: Number(gstRate) || 5,
+        taxMode: taxMode,
         cashierName: cashierName.trim(),
         notes: notes.trim(),
       };

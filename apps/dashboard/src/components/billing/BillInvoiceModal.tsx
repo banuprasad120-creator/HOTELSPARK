@@ -29,8 +29,15 @@ export default function BillInvoiceModal({
   }, [stay]);
 
   // Invoice Customization Controls
-  const [taxMode, setTaxMode] = useState<'inclusive' | 'exclusive'>('inclusive');
-  const [gstRate, setGstRate] = useState<number>(5); // 5% default (2.5% SGST + 2.5% CGST) as per Hotel Spark photo
+  const [taxMode, setTaxMode] = useState<'inclusive' | 'exclusive'>(currentStay?.taxMode || 'inclusive');
+  const [gstRate, setGstRate] = useState<number>(currentStay?.gstRate ?? 5); // 5% default (2.5% SGST + 2.5% CGST) as per Hotel Spark photo
+
+  useEffect(() => {
+    if (currentStay) {
+      if (currentStay.taxMode) setTaxMode(currentStay.taxMode);
+      if (currentStay.gstRate != null) setGstRate(currentStay.gstRate);
+    }
+  }, [currentStay]);
   const [hotelGstin, setHotelGstin] = useState('36MOTPS2621J2Z3');
   const [hotelAddress, setHotelAddress] = useState('BLD NO – 2-6-169/1,Market Road Karimnagar');
   const [hotelName, setHotelName] = useState('HOTEL SPARK Karimnagar');
@@ -740,14 +747,14 @@ export default function BillInvoiceModal({
           isOpen={showEditBillModal}
           onClose={() => setShowEditBillModal(false)}
           onSave={(updated) => {
-            setCurrentStay(updated);
+            setCurrentStay({ ...updated });
             setShowEditBillModal(false);
-            if (onStayUpdated) onStayUpdated(updated);
+            if (onStayUpdated) onStayUpdated({ ...updated });
           }}
           onSaveAndPrint={(updated) => {
-            setCurrentStay(updated);
+            setCurrentStay({ ...updated });
             setShowEditBillModal(false);
-            if (onStayUpdated) onStayUpdated(updated);
+            if (onStayUpdated) onStayUpdated({ ...updated });
             setTimeout(() => window.print(), 300);
           }}
         />
