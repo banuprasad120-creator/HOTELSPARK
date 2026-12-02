@@ -316,6 +316,134 @@ async function resolveStayDocuments(stays: StoredStay[]): Promise<StoredStay[]> 
   );
 }
 
+/**
+ * Assigns unique, monotonic `INV-SPARK-XXX` invoice numbers across reservations.
+ * Scans ALL existing invoices/folios first so active-only queries never reset
+ * the sequence back to `INV-SPARK-001`.
+ */
+export function assignSequentialInvoiceNumbers(
+  reservations: Array<{ id: string; created_at?: string; arrival_date?: string }>,
+  invoices: Array<{ reservation_id?: string; invoice_number?: string }> = [],
+  folios: Array<{ reservation_id?: string; folio_number?: string }> = []
+): Map<string, string> {
+  const reservationInvoiceMap = new Map<string, string>();
+  let nextSeqCounter = 1;
+
+  const trackSeq = (candidate?: string | null) => {
+    if (!candidate) return;
+    const match = candidate.match(/^INV-SPARK-(\d+)$/);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (num >= nextSeqCounter) {
+        nextSeqCounter = num + 1;
+      }
+    }
+  };
+
+  for (const inv of invoices) {
+    trackSeq(inv.invoice_number);
+  }
+  for (const folio of folios) {
+    if (folio.folio_number?.startsWith('INV-SPARK-')) {
+      trackSeq(folio.folio_number);
+    }
+  }
+
+  const sortedReservations = [...reservations].sort((a, b) => {
+    const timeA = new Date(a.created_at || a.arrival_date || 0).getTime();
+    const timeB = new Date(b.created_at || b.arrival_date || 0).getTime();
+    return timeA - timeB;
+  });
+
+  // First pass: preserve any existing invoice or INV-SPARK- folio number per reservation
+  for (const r of sortedReservations) {
+    const existingInv = invoices.find((i) => i.reservation_id === r.id);
+    if (existingInv?.invoice_number) {
+      reservationInvoiceMap.set(r.id, existingInv.invoice_number);
+      continue;
+    }
+    const existingFolio = folios.find(
+      (f) => f.reservation_id === r.id && f.folio_number?.startsWith('INV-SPARK-')
+    );
+    if (existingFolio?.folio_number) {
+      reservationInvoiceMap.set(r.id, existingFolio.folio_number);
+    }
+  }
+
+  // Second pass: assign sequential numbers to remaining reservations chronologically
+  for (const r of sortedReservations) {
+    if (!reservationInvoiceMap.has(r.id)) {
+      const generatedNum = `INV-SPARK-${String(nextSeqCounter).padStart(3, '0')}`;
+      reservationInvoiceMap.set(r.id, generatedNum);
+      nextSeqCounter++;
+    }
+  }
+
+  return reservationInvoiceMap;
+}
+
+/**
+ * Ensures the checked-out reservation's invoice row uses a unique sequential
+ * `INV-SPARK-XXX` number, preferring the DB sequence RPC when available.
+ */
+async function ensureSequentialInvoiceNumber(
+  propertyId: string,
+  reservationId: string,
+  rpcInvoiceNumber?: string | null
+): Promise<string | undefined> {
+  try {
+    const existingResInv = await supabaseFetch<any[]>(
+      `/invoices?reservation_id=eq.${reservationId}&limit=1`
+    ).catch(() => []);
+    const currentInvNum = existingResInv?.[0]?.invoice_number;
+
+    if (currentInvNum && /^INV-SPARK-\d+$/.test(currentInvNum)) {
+      return currentInvNum;
+    }
+    if (rpcInvoiceNumber && /^INV-SPARK-\d+$/.test(rpcInvoiceNumber)) {
+      return rpcInvoiceNumber;
+    }
+
+    let nextInvNum: string | undefined;
+    try {
+      const rpcSeq = await supabaseFetch<string>('/rpc/get_next_spark_invoice_number', {
+        method: 'POST',
+      });
+      if (typeof rpcSeq === 'string' && /^INV-SPARK-\d+$/.test(rpcSeq)) {
+        nextInvNum = rpcSeq;
+      }
+    } catch {
+      // Fall back to property-scoped max-sequence calculation if RPC is not deployed
+    }
+
+    if (!nextInvNum) {
+      const invList = await supabaseFetch<any[]>(
+        `/invoices?select=invoice_number&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})&order=created_at.desc&limit=5000`
+      ).catch(() => []);
+      let maxSeq = 0;
+      for (const inv of invList || []) {
+        const match = (inv.invoice_number || '').match(/^INV-SPARK-(\d+)$/);
+        if (match) {
+          const n = parseInt(match[1], 10);
+          if (n > maxSeq) maxSeq = n;
+        }
+      }
+      nextInvNum = `INV-SPARK-${String(maxSeq + 1).padStart(3, '0')}`;
+    }
+
+    if (existingResInv?.length) {
+      await supabaseFetch(`/invoices?reservation_id=eq.${reservationId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ invoice_number: nextInvNum }),
+      }).catch(() => undefined);
+    }
+
+    return nextInvNum;
+  } catch {
+    return rpcInvoiceNumber || undefined;
+  }
+}
+
 async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): Promise<StoredStay[]> {
   const statusFilter = onlyActive
     ? '&status=in.(checked_in,stayover,due_out)'
@@ -339,43 +467,11 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
     ).catch(() => []),
   ]);
 
-  // Build deterministic sequential invoice numbering across all reservations
-  // Stays with an existing invoice in `invoices` table retain their invoice_number.
-  // Stays without an invoice get a unique, chronological INV-SPARK-XXX number.
-  const sortedReservations = [...(reservations || [])].sort((a, b) => {
-    const timeA = new Date(a.created_at || a.arrival_date || 0).getTime();
-    const timeB = new Date(b.created_at || b.arrival_date || 0).getTime();
-    return timeA - timeB;
-  });
-
-  const reservationInvoiceMap = new Map<string, string>();
-  let nextSeqCounter = 1;
-
-  // First pass: register existing invoice numbers from invoices table
-  for (const r of sortedReservations) {
-    const existingInv = (invoices || []).find((i) => i.reservation_id === r.id);
-    if (existingInv?.invoice_number && /^INV-SPARK-\d+$/.test(existingInv.invoice_number)) {
-      reservationInvoiceMap.set(r.id, existingInv.invoice_number);
-      const num = parseInt(existingInv.invoice_number.replace('INV-SPARK-', ''), 10);
-      if (num >= nextSeqCounter) {
-        nextSeqCounter = num + 1;
-      }
-    }
-  }
-
-  // Second pass: assign sequential invoice numbers to remaining reservations
-  for (const r of sortedReservations) {
-    if (!reservationInvoiceMap.has(r.id)) {
-      const existingInv = (invoices || []).find((i) => i.reservation_id === r.id);
-      if (existingInv?.invoice_number) {
-        reservationInvoiceMap.set(r.id, existingInv.invoice_number);
-      } else {
-        const generatedNum = `INV-SPARK-${String(nextSeqCounter).padStart(3, '0')}`;
-        reservationInvoiceMap.set(r.id, generatedNum);
-        nextSeqCounter++;
-      }
-    }
-  }
+  const reservationInvoiceMap = assignSequentialInvoiceNumbers(
+    reservations || [],
+    invoices || [],
+    folios || []
+  );
 
   const stays: StoredStay[] = (reservations || []).map((r) => {
     const guest = r.guest || {};
@@ -387,7 +483,7 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
     const inv = (invoices || []).find((i) => i.reservation_id === r.id);
     const doc = (guestDocs || []).find((d) => d.guest_id === r.guest_id);
 
-    let totalPaid =
+    const totalPaid =
       folio?.total_payments != null
         ? Number(folio.total_payments)
         : resPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
@@ -502,7 +598,11 @@ async function fetchStaysFromSupabase(propertyId: string, onlyActive = false): P
       isAutoExtended,
       overstayNights,
       currentDayOfStay,
-      billNumber: inv?.invoice_number || (folio?.folio_number?.startsWith('INV-SPARK-') ? folio.folio_number : (reservationInvoiceMap.get(r.id) || 'INV-SPARK-001')),
+      billNumber:
+        inv?.invoice_number ||
+        (folio?.folio_number?.startsWith('INV-SPARK-')
+          ? folio.folio_number
+          : reservationInvoiceMap.get(r.id)),
       cashierName: inv?.cashier_name || undefined,
       notes: r.special_requests || r.notes || '',
     };
@@ -1631,32 +1731,12 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
           }),
         });
 
-        // Ensure invoice number adheres strictly to sequential INV-SPARK-XXX format
-        try {
-          const invList = await supabaseFetch<any[]>(`/invoices?select=invoice_number&order=created_at.desc&limit=100`).catch(() => []);
-          const existingResInv = await supabaseFetch<any[]>(`/invoices?reservation_id=eq.${targetId}&limit=1`).catch(() => []);
-          let currentInvNum = existingResInv?.[0]?.invoice_number;
-
-          if (!currentInvNum || !/^INV-SPARK-\d+$/.test(currentInvNum)) {
-            let maxSeq = 0;
-            for (const inv of invList) {
-              const match = (inv.invoice_number || '').match(/^INV-SPARK-(\d+)$/);
-              if (match) {
-                const n = parseInt(match[1], 10);
-                if (n > maxSeq) maxSeq = n;
-              }
-            }
-            const nextSeq = maxSeq + 1;
-            currentInvNum = `INV-SPARK-${String(nextSeq).padStart(3, '0')}`;
-            await supabaseFetch(`/invoices?reservation_id=eq.${targetId}`, {
-              method: 'PATCH',
-              body: JSON.stringify({ invoice_number: currentInvNum }),
-            }).catch(() => undefined);
-          }
-          if (res) res.invoice_number = currentInvNum;
-        } catch {
-          // Keep existing or generated billNumber
-        }
+        const seqInvNum = await ensureSequentialInvoiceNumber(
+          propertyId,
+          targetId,
+          res?.invoice_number
+        );
+        if (res && seqInvNum) res.invoice_number = seqInvNum;
 
         return ok(res, config);
       }
@@ -2060,36 +2140,16 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
         }),
       });
 
+      const seqInvNum = await ensureSequentialInvoiceNumber(
+        propertyId,
+        stayId,
+        rpcRes?.invoice_number
+      );
+
       const allStays = await fetchStaysFromSupabase(propertyId, false);
       const updatedStay = allStays.find((s) => s.id === stayId);
-
-      // Ensure invoice number adheres strictly to sequential INV-SPARK-XXX format
-      if (updatedStay) {
-        try {
-          const invList = await supabaseFetch<any[]>(`/invoices?select=invoice_number&order=created_at.desc&limit=100`).catch(() => []);
-          const existingResInv = await supabaseFetch<any[]>(`/invoices?reservation_id=eq.${stayId}&limit=1`).catch(() => []);
-          let currentInvNum = existingResInv?.[0]?.invoice_number;
-
-          if (!currentInvNum || !/^INV-SPARK-\d+$/.test(currentInvNum)) {
-            let maxSeq = 0;
-            for (const inv of invList) {
-              const match = (inv.invoice_number || '').match(/^INV-SPARK-(\d+)$/);
-              if (match) {
-                const n = parseInt(match[1], 10);
-                if (n > maxSeq) maxSeq = n;
-              }
-            }
-            const nextSeq = maxSeq + 1;
-            currentInvNum = `INV-SPARK-${String(nextSeq).padStart(3, '0')}`;
-            await supabaseFetch(`/invoices?reservation_id=eq.${stayId}`, {
-              method: 'PATCH',
-              body: JSON.stringify({ invoice_number: currentInvNum }),
-            }).catch(() => undefined);
-          }
-          updatedStay.billNumber = currentInvNum;
-        } catch {
-          // Keep existing or generated billNumber
-        }
+      if (updatedStay && seqInvNum) {
+        updatedStay.billNumber = seqInvNum;
       }
 
       return ok({ success: true, stay: updatedStay, ...rpcRes }, config);

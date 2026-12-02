@@ -87,6 +87,8 @@ export default function EditBillModal({
     setPreviousPayments(stay.previousPayments || 0);
     setPaymentMethod(stay.paymentMethod ? stay.paymentMethod.toUpperCase() : 'CASH');
     setPaymentReference(stay.paymentReference || '');
+    setGstRate(stay.gstRate != null ? Number(stay.gstRate) : 5);
+    setTaxMode(stay.taxMode || 'inclusive');
 
     setCashierName(stay.cashierName || 'madhu');
     setNotes(stay.notes || '');
@@ -187,7 +189,7 @@ export default function EditBillModal({
         paymentMethod: paymentMethod.trim(),
         paymentReference: paymentReference.trim(),
         paymentStatus: calculated.balance <= 0 ? 'paid' : ((advancePaid + previousPayments) > 0 ? 'partially_paid' : 'unpaid'),
-        gstRate: Number(gstRate) || 5,
+        gstRate: Number.isFinite(Number(gstRate)) ? Number(gstRate) : 5,
         taxMode: taxMode,
         cashierName: cashierName.trim(),
         notes: notes.trim(),
@@ -233,7 +235,7 @@ export default function EditBillModal({
                 </span>
               </h2>
               <p className="text-xs text-teal-100/70">
-                Invoice #{stay.billNumber || `INV-SPARK-${String(stay.id || '').replace(/\D/g, '').slice(-3).padStart(3, '0') || '001'}`} • {stay.guestName}
+                Invoice #{stay.billNumber || 'Pending'} • {stay.guestName}
               </p>
             </div>
           </div>

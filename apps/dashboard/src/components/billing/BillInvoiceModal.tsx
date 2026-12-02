@@ -45,6 +45,7 @@ export default function BillInvoiceModal({
   const [showSettings, setShowSettings] = useState(false);
   const [showEditBillModal, setShowEditBillModal] = useState(false);
   const [showAadhaarModal, setShowAadhaarModal] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   // Close on Escape key
   useEffect(() => {
@@ -59,8 +60,6 @@ export default function BillInvoiceModal({
   }, [isOpen, showAadhaarModal, showEditBillModal, onClose]);
 
   if (!isOpen || !currentStay) return null;
-
-  const [downloading, setDownloading] = useState(false);
 
   const handlePrint = () => {
     window.print();
@@ -140,11 +139,7 @@ export default function BillInvoiceModal({
   };
 
   const safeId = currentStay.id ? String(currentStay.id) : '1';
-  const rawNum = safeId.replace(/\D/g, '');
-  const seqSuffix = rawNum.length > 0 ? rawNum.slice(-3).padStart(3, '0') : '001';
-  const invoiceNumber =
-    currentStay.billNumber ||
-    `INV-SPARK-${seqSuffix}`;
+  const invoiceNumber = currentStay.billNumber || 'Pending';
 
   const formatInvoiceDateTime = (isoDate?: string) => {
     if (!isoDate) return new Date().toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' });
