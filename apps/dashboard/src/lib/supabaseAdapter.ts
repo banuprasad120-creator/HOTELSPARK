@@ -738,6 +738,271 @@ async function fetchTariffConfigFromSupabase(propertyId: string): Promise<HotelT
 }
 
 // ============================================================================
+// REPORT COMPUTATION HELPERS (Pure + Supabase Fetchers)
+// ============================================================================
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+function toIstDateKey(val?: string | null): string | null {
+  if (!val) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+  const parsed = new Date(val);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Date(parsed.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function getTodayIstDateKey(): string {
+  return new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function enumerateDateRange(startDate: string, endDate: string, maxDays = 366): string[] {
+  const start = new Date(`${startDate}T00:00:00Z`);
+  const end = new Date(`${endDate}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+    return [];
+  }
+  const dates: string[] = [];
+  const cursor = new Date(start.getTime());
+  while (cursor <= end && dates.length < maxDays) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return dates;
+}
+
+const OCCUPIED_RESERVATION_STATUSES = new Set([
+  'checked_in',
+  'stayover',
+  'due_out',
+  'checked_out',
+]);
+const IN_HOUSE_RESERVATION_STATUSES = new Set(['checked_in', 'stayover', 'due_out']);
+
+function isReservationOccupyingDate(
+  res: any,
+  targetDate: string,
+  todayIst: string
+): boolean {
+  if (!OCCUPIED_RESERVATION_STATUSES.has(res.status)) return false;
+  const arrival = res.arrival_date;
+  if (!arrival || arrival > targetDate) return false;
+
+  if (targetDate === todayIst && IN_HOUSE_RESERVATION_STATUSES.has(res.status)) {
+    return true;
+  }
+
+  const checkoutDay = res.checked_out_at ? toIstDateKey(res.checked_out_at) : null;
+  const departure = res.departure_date || checkoutDay;
+  if (!departure) return targetDate === arrival;
+  return departure > targetDate;
+}
+
+function roundMoney2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+async function fetchReportDataset(propertyId: string) {
+  const [rooms, reservations, folios, payments, invoices, auditLogs] = await Promise.all([
+    fetchRoomsFromSupabase(propertyId).catch(() => []),
+    supabaseFetch<any[]>(
+      `/reservations?select=id,arrival_date,departure_date,nights,total_amount,base_amount,extra_charges,discount_amount,tax_amount,status,created_at,checked_in_at,checked_out_at,cancelled_at&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})`
+    ).catch(() => []),
+    supabaseFetch<any[]>(
+      `/folios?select=id,reservation_id,type,total_charges,total_payments,balance,status,created_at&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})`
+    ).catch(() => []),
+    supabaseFetch<any[]>(
+      `/payments?select=id,reservation_id,amount,payment_method,status,paid_at,created_at&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})&status=in.(paid,captured,settled)`
+    ).catch(() => []),
+    supabaseFetch<any[]>(
+      `/invoices?select=id,reservation_id,subtotal,tax_total,total_amount,extra_charges,discount_amount,issue_date,status&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})`
+    ).catch(() => []),
+    supabaseFetch<any[]>(
+      `/audit_logs?select=id,occurred_at,new_value&action=eq.night_audit&entity_type=eq.night_audit_run&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})&order=occurred_at.desc&limit=1`
+    ).catch(() => []),
+  ]);
+
+  return {
+    rooms: rooms || [],
+    reservations: reservations || [],
+    folios: folios || [],
+    payments: payments || [],
+    invoices: invoices || [],
+    auditLogs: auditLogs || [],
+  };
+}
+
+export function buildPropertyReportMetrics(
+  dataset: Awaited<ReturnType<typeof fetchReportDataset>>,
+  targetDate: string,
+  todayIst = getTodayIstDateKey()
+) {
+  const { rooms, reservations, folios, payments, invoices, auditLogs } = dataset;
+
+  const totalRooms = rooms.length;
+  const outOfOrder = rooms.filter((r) => r.status === 'out_of_order').length;
+  const outOfService = rooms.filter(
+    (r) => r.status === 'out_of_service' || r.status === 'maintenance'
+  ).length;
+  const availableRooms = Math.max(0, totalRooms - outOfOrder - outOfService);
+
+  const occupyingStays = reservations.filter((r) =>
+    isReservationOccupyingDate(r, targetDate, todayIst)
+  );
+  const occupiedFromRooms =
+    targetDate === todayIst ? rooms.filter((r) => r.status === 'occupied').length : 0;
+  const occupiedRooms = Math.max(occupyingStays.length, occupiedFromRooms);
+  const occupancyRate =
+    availableRooms > 0 ? Math.round((occupiedRooms / availableRooms) * 10000) / 10000 : 0;
+
+  let roomRevenue = 0;
+  let extraChargesRevenue = 0;
+  let taxRevenue = 0;
+  for (const r of occupyingStays) {
+    const nights = Math.max(1, Number(r.nights || 1));
+    const baseOrTotal = Number(r.base_amount || r.total_amount || 0);
+    roomRevenue += baseOrTotal / nights;
+    extraChargesRevenue += Number(r.extra_charges || 0) / nights;
+    taxRevenue += Number(r.tax_amount || 0) / nights;
+  }
+  roomRevenue = roundMoney2(roomRevenue);
+  extraChargesRevenue = roundMoney2(extraChargesRevenue);
+  taxRevenue = roundMoney2(taxRevenue);
+
+  const invoiceExtrasOnDate = invoices
+    .filter((i) => i.issue_date === targetDate)
+    .reduce((sum, i) => sum + Number(i.extra_charges || 0), 0);
+  if (invoiceExtrasOnDate > extraChargesRevenue) {
+    extraChargesRevenue = roundMoney2(invoiceExtrasOnDate);
+  }
+
+  const totalRevenue = roundMoney2(roomRevenue + extraChargesRevenue + taxRevenue);
+  const roomsSold = occupyingStays.length || occupiedRooms;
+  const adr = roomsSold > 0 ? roundMoney2(roomRevenue / roomsSold) : 0;
+  const revpar = roundMoney2(adr * occupancyRate);
+
+  const paymentsByMethod: Record<string, number> = {};
+  let paymentsOnDate = 0;
+  const monthPrefix = targetDate.slice(0, 7);
+  let monthlyRevenue = 0;
+  let totalCollected = 0;
+
+  for (const p of payments) {
+    const amt = Number(p.amount || 0);
+    totalCollected += amt;
+    const pDate = toIstDateKey(p.paid_at || p.created_at);
+    if (pDate && pDate.startsWith(monthPrefix)) {
+      monthlyRevenue += amt;
+    }
+    if (pDate === targetDate) {
+      paymentsOnDate += amt;
+      const methodKey = String(p.payment_method || 'cash').toLowerCase();
+      paymentsByMethod[methodKey] = roundMoney2((paymentsByMethod[methodKey] || 0) + amt);
+    }
+  }
+  paymentsOnDate = roundMoney2(paymentsOnDate);
+  monthlyRevenue = roundMoney2(monthlyRevenue);
+  totalCollected = roundMoney2(totalCollected);
+
+  const openFolios = folios.filter((f) => f.status !== 'settled' && Number(f.balance || 0) > 0);
+  const pendingPayments = roundMoney2(
+    folios.reduce((sum, f) => sum + Math.max(0, Number(f.balance || 0)), 0)
+  );
+
+  const arrivals = reservations.filter(
+    (r) =>
+      r.status !== 'cancelled' &&
+      r.status !== 'no_show' &&
+      (toIstDateKey(r.checked_in_at) === targetDate || r.arrival_date === targetDate)
+  ).length;
+  const departures = reservations.filter(
+    (r) =>
+      r.status !== 'cancelled' &&
+      r.status !== 'no_show' &&
+      (toIstDateKey(r.checked_out_at) === targetDate || r.departure_date === targetDate)
+  ).length;
+  const stayovers = occupyingStays.filter((r) => r.arrival_date < targetDate).length;
+  const noShows = reservations.filter(
+    (r) => r.status === 'no_show' && r.arrival_date === targetDate
+  ).length;
+  const cancellations = reservations.filter(
+    (r) => r.status === 'cancelled' && toIstDateKey(r.cancelled_at) === targetDate
+  ).length;
+
+  const lastAudit = auditLogs[0];
+  const lastAuditVal = lastAudit?.new_value || {};
+
+  return {
+    date: targetDate,
+    occupancy: {
+      date: targetDate,
+      totalRooms,
+      outOfOrder,
+      outOfService,
+      availableRooms,
+      occupiedRooms,
+      occupancyRate,
+      occupancyPercent: `${(occupancyRate * 100).toFixed(1)}%`,
+      arrivals,
+      departures,
+      stayovers,
+      noShows,
+      cancellations,
+    },
+    financialSummary: {
+      date: targetDate,
+      kpis: {
+        adr,
+        revpar,
+        occupancyRate,
+        totalRevenue,
+        roomRevenue,
+        monthlyRevenue,
+        pendingPayments,
+      },
+      totalRevenue,
+      monthlyRevenue,
+      totalCollected,
+      pendingPayments,
+      adr,
+      revpar,
+      revenueByType: {
+        room_revenue: roomRevenue,
+        extra_charges: extraChargesRevenue,
+        taxes: taxRevenue,
+        collected_on_date: paymentsOnDate,
+        outstanding_balance: pendingPayments,
+      },
+      paymentsByMethod,
+      outstandingBalances: {
+        totalFoliosOpen: openFolios.length,
+        totalBalanceDue: pendingPayments,
+      },
+      auditStatus: {
+        lastAuditDate: lastAuditVal.businessDate || toIstDateKey(lastAudit?.occurred_at) || null,
+        lastAuditStatus: lastAuditVal.status || null,
+        errorsInLastAudit: Array.isArray(lastAuditVal.errors) ? lastAuditVal.errors.length : 0,
+      },
+    },
+    dailyRevenue: {
+      date: targetDate,
+      revenue: {
+        room: roomRevenue,
+        tax: taxRevenue,
+        foodBeverage: 0,
+        other: extraChargesRevenue,
+        total: totalRevenue,
+      },
+      payments: {
+        ...paymentsByMethod,
+        total: paymentsOnDate,
+      },
+      adjustments: 0,
+      netRevenue: totalRevenue,
+    },
+  };
+}
+
+// ============================================================================
 // MAIN ADAPTER ROUTER (100% REAL SUPABASE BACKEND)
 // ============================================================================
 
@@ -2686,69 +2951,294 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
     }
   }
 
-  if (url.includes('/reports/financial-summary')) {
-    const today = new Date().toISOString().slice(0, 10);
-    const monthPrefix = today.slice(0, 7);
-    const [payments, folios, reservations] = await Promise.all([
-      supabaseFetch<any[]>(
-        `/payments?select=amount,paid_at,status&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})&status=in.(paid,captured,settled)`
-      ).catch(() => []),
-      supabaseFetch<any[]>(
-        `/folios?select=total_charges,total_payments,balance&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})`
-      ).catch(() => []),
-      supabaseFetch<any[]>(
-        `/reservations?select=total_amount,nights,arrival_date,status&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})&status=not.in.(cancelled,no_show)`
-      ).catch(() => []),
-    ]);
+  if (url.includes('/reports/')) {
+    const todayIst = getTodayIstDateKey();
+    const targetDate = toIstDateKey(params.date) || todayIst;
 
-    const todayPayments = (payments || [])
-      .filter((p) => (p.paid_at || '').startsWith(today))
-      .reduce((s, p) => s + Number(p.amount || 0), 0);
-    const monthlyRevenue = (payments || [])
-      .filter((p) => (p.paid_at || '').startsWith(monthPrefix))
-      .reduce((s, p) => s + Number(p.amount || 0), 0);
-    const totalCollected = (payments || []).reduce((s, p) => s + Number(p.amount || 0), 0);
-    const pendingPayments = (folios || []).reduce((s, f) => s + Number(f.balance || 0), 0);
-    const totalNights = (reservations || []).reduce((s, r) => s + Math.max(1, Number(r.nights || 1)), 0);
-    const totalResRevenue = (reservations || []).reduce((s, r) => s + Number(r.total_amount || 0), 0);
-    const adr = totalNights > 0 ? Math.round((totalResRevenue / totalNights) * 100) / 100 : 0;
+    if (url.includes('/reports/portfolio/financial-summary')) {
+      const props = await supabaseFetch<any[]>(`/properties?select=id,name&is_active=eq.true`).catch(() => []);
+      const propIds = (props && props.length > 0 ? props.map((p) => p.id) : [propertyId]).filter(Boolean);
+      const metricsList = await Promise.all(
+        propIds.map(async (pid) => {
+          const ds = await fetchReportDataset(pid);
+          return { pid, metrics: buildPropertyReportMetrics(ds, targetDate, todayIst) };
+        })
+      );
+      let totalRevenue = 0;
+      let roomRevenue = 0;
+      let totalRoomsSold = 0;
+      let totalAvailableRooms = 0;
+      const byProperty = metricsList.map(({ pid, metrics }) => {
+        totalRevenue += metrics.financialSummary.kpis.totalRevenue;
+        roomRevenue += metrics.financialSummary.kpis.roomRevenue;
+        totalRoomsSold += metrics.occupancy.occupiedRooms;
+        totalAvailableRooms += metrics.occupancy.availableRooms;
+        return {
+          propertyId: pid,
+          totalRevenue: metrics.financialSummary.kpis.totalRevenue,
+          occupancyRate: metrics.occupancy.occupancyRate,
+          adr: metrics.financialSummary.kpis.adr,
+          revpar: metrics.financialSummary.kpis.revpar,
+        };
+      });
+      const occupancyRate =
+        totalAvailableRooms > 0 ? Math.round((totalRoomsSold / totalAvailableRooms) * 10000) / 10000 : 0;
+      const adr = totalRoomsSold > 0 ? roundMoney2(roomRevenue / totalRoomsSold) : 0;
+      const revpar = roundMoney2(adr * occupancyRate);
+      return ok(
+        {
+          date: targetDate,
+          propertyCount: propIds.length,
+          propertyIds: propIds,
+          kpis: {
+            totalRevenue: roundMoney2(totalRevenue),
+            roomRevenue: roundMoney2(roomRevenue),
+            occupancyRate,
+            adr,
+            revpar,
+          },
+          byProperty,
+        },
+        config
+      );
+    }
 
-    return ok(
-      {
-        totalRevenue: todayPayments,
-        monthlyRevenue,
-        totalCollected,
-        pendingPayments,
-        adr,
-        revpar: 0,
-      },
-      config
-    );
-  }
+    if (url.includes('/reports/portfolio/occupancy')) {
+      const props = await supabaseFetch<any[]>(`/properties?select=id,name&is_active=eq.true`).catch(() => []);
+      const propIds = (props && props.length > 0 ? props.map((p) => p.id) : [propertyId]).filter(Boolean);
+      const metricsList = await Promise.all(
+        propIds.map(async (pid) => {
+          const ds = await fetchReportDataset(pid);
+          return { pid, occ: buildPropertyReportMetrics(ds, targetDate, todayIst).occupancy };
+        })
+      );
+      let totalRooms = 0;
+      let availableRooms = 0;
+      let occupiedRooms = 0;
+      let arrivals = 0;
+      let departures = 0;
+      let stayovers = 0;
+      const byProperty = metricsList.map(({ pid, occ }) => {
+        totalRooms += occ.totalRooms;
+        availableRooms += occ.availableRooms;
+        occupiedRooms += occ.occupiedRooms;
+        arrivals += occ.arrivals;
+        departures += occ.departures;
+        stayovers += occ.stayovers;
+        return {
+          propertyId: pid,
+          occupancyRate: occ.occupancyRate,
+          occupiedRooms: occ.occupiedRooms,
+          availableRooms: occ.availableRooms,
+          arrivals: occ.arrivals,
+          departures: occ.departures,
+        };
+      });
+      const occupancyRate =
+        availableRooms > 0 ? Math.round((occupiedRooms / availableRooms) * 10000) / 10000 : 0;
+      return ok(
+        {
+          date: targetDate,
+          propertyCount: propIds.length,
+          propertyIds: propIds,
+          totalRooms,
+          availableRooms,
+          occupiedRooms,
+          occupancyRate,
+          occupancyPercent: `${(occupancyRate * 100).toFixed(1)}%`,
+          arrivals,
+          departures,
+          stayovers,
+          byProperty,
+        },
+        config
+      );
+    }
 
-  if (url.includes('/reports/occupancy')) {
-    const today = new Date().toISOString().slice(0, 10);
-    const [rooms, res] = await Promise.all([
-      fetchRoomsFromSupabase(propertyId),
-      supabaseFetch<any[]>(
-        `/reservations?select=arrival_date,departure_date,status&or=(hotel_id.eq.${propertyId},property_id.eq.${propertyId})`
-      ).catch(() => []),
-    ]);
-    const occupied = rooms.filter((r) => r.status === 'occupied').length;
-    const totalRooms = rooms.length;
-    const rate = totalRooms > 0 ? occupied / totalRooms : 0;
-    const arrivals = (res || []).filter((r) => r.arrival_date === today && r.status !== 'cancelled').length;
-    const departures = (res || []).filter((r) => r.departure_date === today && r.status !== 'cancelled').length;
-    return ok(
-      {
-        occupiedRooms: occupied,
-        totalRooms,
-        occupancyRate: rate,
-        arrivals,
-        departures,
-      },
-      config
-    );
+    const dataset = await fetchReportDataset(propertyId);
+
+    if (url.includes('/reports/financial-summary')) {
+      return ok(buildPropertyReportMetrics(dataset, targetDate, todayIst).financialSummary, config);
+    }
+
+    if (url.includes('/reports/daily-revenue')) {
+      return ok(buildPropertyReportMetrics(dataset, targetDate, todayIst).dailyRevenue, config);
+    }
+
+    if (url.includes('/reports/occupancy-trend')) {
+      const defaultStart = new Date(Date.now() + IST_OFFSET_MS - 30 * 86400000).toISOString().slice(0, 10);
+      const startDate = toIstDateKey(params.startDate) || defaultStart;
+      const endDate = toIstDateKey(params.endDate) || todayIst;
+      const days = enumerateDateRange(startDate, endDate);
+      const daily = days.map((d) => {
+        const m = buildPropertyReportMetrics(dataset, d, todayIst);
+        return {
+          date: d,
+          occupancyRate: m.occupancy.occupancyRate,
+          adr: m.financialSummary.kpis.adr,
+          revpar: m.financialSummary.kpis.revpar,
+          roomsSold: m.occupancy.occupiedRooms,
+          revenue: m.financialSummary.kpis.roomRevenue,
+        };
+      });
+      return ok({ period: { start: startDate, end: endDate }, daily }, config);
+    }
+
+    if (url.includes('/reports/occupancy')) {
+      return ok(buildPropertyReportMetrics(dataset, targetDate, todayIst).occupancy, config);
+    }
+
+    if (url.includes('/reports/trial-balance')) {
+      const { reservations, folios, payments } = dataset;
+      const resById = new Map(reservations.map((r) => [r.id, r]));
+
+      let depositOpening = 0;
+      let depositReceived = 0;
+      let depositRecognized = 0;
+
+      for (const p of payments) {
+        const amt = Number(p.amount || 0);
+        const pDate = toIstDateKey(p.paid_at || p.created_at);
+        const res = p.reservation_id ? resById.get(p.reservation_id) : null;
+        const checkoutDay = res?.checked_out_at ? toIstDateKey(res.checked_out_at) : null;
+
+        if (pDate && pDate < targetDate && (!checkoutDay || checkoutDay >= targetDate)) {
+          depositOpening += amt;
+        }
+        if (pDate === targetDate) {
+          depositReceived += amt;
+        }
+        if (checkoutDay === targetDate) {
+          depositRecognized += amt;
+        }
+      }
+
+      const depositClosing = Math.max(0, depositOpening + depositReceived - depositRecognized);
+      const guestClosing = folios
+        .filter((f) => f.status !== 'settled')
+        .reduce((sum, f) => sum + Math.max(0, Number(f.balance || 0)), 0);
+
+      return ok(
+        {
+          date: targetDate,
+          ledgers: {
+            deposit: {
+              opening: roundMoney2(depositOpening).toFixed(2),
+              netActivity: roundMoney2(depositReceived).toFixed(2),
+              transfersIn: '0.00',
+              transfersOut: roundMoney2(depositRecognized).toFixed(2),
+              closing: roundMoney2(depositClosing).toFixed(2),
+            },
+            guest: {
+              opening: '0.00',
+              netActivity: '0.00',
+              transfersIn: '0.00',
+              transfersOut: '0.00',
+              closing: roundMoney2(guestClosing).toFixed(2),
+            },
+            ar: {
+              opening: '0.00',
+              netActivity: '0.00',
+              transfersIn: '0.00',
+              transfersOut: '0.00',
+              closing: '0.00',
+            },
+          },
+          interLedgerTransfers: '0.00',
+        },
+        config
+      );
+    }
+
+    if (url.includes('/reports/pickup')) {
+      const stayDate = toIstDateKey(params.stayDate) || todayIst;
+      const defaultFrom = new Date(Date.now() + IST_OFFSET_MS - 7 * 86400000).toISOString().slice(0, 10);
+      const from = toIstDateKey(params.from) || defaultFrom;
+      const to = toIstDateKey(params.to) || todayIst;
+
+      const coveringStay = dataset.reservations.filter(
+        (r) =>
+          r.arrival_date &&
+          r.arrival_date <= stayDate &&
+          (r.departure_date > stayDate || (stayDate === todayIst && IN_HOUSE_RESERVATION_STATUSES.has(r.status))) &&
+          r.status !== 'no_show'
+      );
+
+      const baselineRoomNights = coveringStay.filter((r) => {
+        const createdDay = toIstDateKey(r.created_at) || r.arrival_date;
+        const cancelDay = r.cancelled_at ? toIstDateKey(r.cancelled_at) : null;
+        return createdDay < from && (!cancelDay || cancelDay >= from) && r.status !== 'cancelled';
+      }).length;
+
+      const currentRoomNights = coveringStay.filter((r) => {
+        const createdDay = toIstDateKey(r.created_at) || r.arrival_date;
+        const cancelDay = r.cancelled_at ? toIstDateKey(r.cancelled_at) : null;
+        return createdDay <= to && (!cancelDay || cancelDay > to);
+      }).length;
+
+      const days = enumerateDateRange(from, to);
+      const daily = days
+        .map((d) => {
+          const added = coveringStay.filter(
+            (r) => (toIstDateKey(r.created_at) || r.arrival_date) === d && r.status !== 'cancelled'
+          ).length;
+          const lost = coveringStay.filter(
+            (r) => r.status === 'cancelled' && toIstDateKey(r.cancelled_at) === d
+          ).length;
+          return {
+            date: d,
+            roomNightsAdded: added,
+            roomNightsLost: lost,
+            netPickup: added - lost,
+          };
+        })
+        .filter((d) => d.roomNightsAdded > 0 || d.roomNightsLost > 0);
+
+      return ok(
+        {
+          stayDate,
+          period: { from, to },
+          baseline: { roomNights: baselineRoomNights },
+          current: { roomNights: currentRoomNights },
+          pickup: { roomNights: currentRoomNights - baselineRoomNights },
+          daily,
+        },
+        config
+      );
+    }
+
+    if (url.includes('/reports/booking-pace')) {
+      const defaultStart = new Date(Date.now() + IST_OFFSET_MS - 30 * 86400000).toISOString().slice(0, 10);
+      const startDate = toIstDateKey(params.startDate) || defaultStart;
+      const endDate = toIstDateKey(params.endDate) || todayIst;
+      const days = enumerateDateRange(startDate, endDate);
+      const activeBookings = dataset.reservations.filter(
+        (r) => r.status !== 'cancelled' && r.status !== 'no_show'
+      );
+
+      const daily = days.map((d) => {
+        const roomsOnBooks = activeBookings.filter((r) =>
+          isReservationOccupyingDate(r, d, todayIst)
+        ).length;
+        const newBookings = dataset.reservations.filter(
+          (r) => toIstDateKey(r.created_at) === d
+        ).length;
+        return { date: d, roomsOnBooks, newBookings };
+      });
+
+      const totalRoomsOnBooks = daily.reduce((s, d) => s + d.roomsOnBooks, 0);
+      const totalNewBookings = daily.reduce((s, d) => s + d.newBookings, 0);
+      const avgRoomsOnBooks = daily.length > 0 ? roundMoney2(totalRoomsOnBooks / daily.length) : 0;
+
+      return ok(
+        {
+          period: { start: startDate, end: endDate },
+          daily,
+          summary: { avgRoomsOnBooks, totalNewBookings },
+        },
+        config
+      );
+    }
   }
 
   if (url.includes('/admin/booking-engine/config')) {
