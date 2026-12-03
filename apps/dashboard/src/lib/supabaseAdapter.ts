@@ -1002,6 +1002,204 @@ export function buildPropertyReportMetrics(
   };
 }
 
+async function assertAdminDeletePermission(propertyId: string): Promise<string> {
+  const session = getStoredSupabaseSession();
+  const user = session?.user;
+  if (!user?.id) {
+    throw Object.assign(
+      new Error('Authentication required. Only Hotel Admin can delete invoices or guest details.'),
+      { status: 401 }
+    );
+  }
+
+  const isAdminRoleString = (raw?: string | null) => {
+    const r = String(raw || '').toLowerCase();
+    return r.includes('super_admin') || r.includes('hotel_admin') || r === 'admin' || r.includes('owner');
+  };
+
+  if (isAdminRoleString(user.app_metadata?.role)) {
+    return user.id;
+  }
+
+  const email = user.email || '';
+  const [members, profiles, emps] = await Promise.all([
+    Promise.resolve(
+      supabaseFetch<any[]>(`/hotel_members?select=role,status&user_id=eq.${user.id}&limit=1`)
+    ).catch(() => []),
+    Promise.resolve(
+      supabaseFetch<any[]>(`/profiles?select=role,status&id=eq.${user.id}&limit=1`)
+    ).catch(() => []),
+    Promise.resolve(
+      supabaseFetch<any[]>(
+        `/employees?select=role,status&or=(auth_user_id.eq.${user.id}${email ? `,email.eq.${encodeURIComponent(email)}` : ''})&limit=1`
+      )
+    ).catch(() => []),
+  ]);
+
+  const roleCandidate = members?.[0]?.role || profiles?.[0]?.role || emps?.[0]?.role || '';
+  if (!isAdminRoleString(roleCandidate)) {
+    throw Object.assign(
+      new Error('Only Hotel Admin can delete invoices or guest details.'),
+      { status: 403 }
+    );
+  }
+
+  return user.id;
+}
+
+async function deleteGuestCascade(propertyId: string, guestId: string, skipRemainingStayCheck = false): Promise<void> {
+  if (!skipRemainingStayCheck) {
+    const guestReservations = await supabaseFetch<any[]>(
+      `/reservations?select=id&guest_id=eq.${guestId}`
+    ).catch(() => []);
+    for (const r of guestReservations || []) {
+      if (r?.id) {
+        await deleteStayCascade(propertyId, r.id, false, true);
+      }
+    }
+  }
+
+  const guestPayments = await supabaseFetch<any[]>(
+    `/payments?select=id&guest_id=eq.${guestId}`
+  ).catch(() => []);
+  const paymentIds = (guestPayments || []).map((p) => p.id).filter(Boolean);
+  if (paymentIds.length > 0) {
+    await supabaseFetch(`/refunds?payment_id=in.(${paymentIds.join(',')})`, { method: 'DELETE' }).catch(() => undefined);
+  }
+
+  const guestFolios = await supabaseFetch<any[]>(
+    `/folios?select=id&guest_id=eq.${guestId}`
+  ).catch(() => []);
+  const folioIds = (guestFolios || []).map((f) => f.id).filter(Boolean);
+  if (folioIds.length > 0) {
+    await supabaseFetch(`/additional_charges?folio_id=in.(${folioIds.join(',')})`, { method: 'DELETE' }).catch(() => undefined);
+  }
+
+  await supabaseFetch(`/invoices?guest_id=eq.${guestId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/payments?guest_id=eq.${guestId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/check_outs?guest_id=eq.${guestId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/check_ins?guest_id=eq.${guestId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/folios?guest_id=eq.${guestId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/bookings?guest_id=eq.${guestId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/booking_requests?converted_guest_id=eq.${guestId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ converted_guest_id: null }),
+  }).catch(() => undefined);
+  await supabaseFetch(`/guest_documents?guest_id=eq.${guestId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/guests?id=eq.${guestId}`, { method: 'DELETE' });
+}
+
+async function deleteStayCascade(
+  propertyId: string,
+  stayId: string,
+  deleteGuestToo = false,
+  alreadyAuthorized = false
+): Promise<{ deletedStayId: string; deletedGuest: boolean; freedRoomId?: string }> {
+  const actorId = alreadyAuthorized ? null : await assertAdminDeletePermission(propertyId);
+
+  const resRows = await supabaseFetch<any[]>(`/reservations?id=eq.${stayId}&limit=1`);
+  const res = resRows?.[0];
+  if (!res) {
+    throw Object.assign(new Error('Invoice / reservation record not found.'), { status: 404 });
+  }
+
+  const folios = await supabaseFetch<any[]>(`/folios?select=id&reservation_id=eq.${stayId}`).catch(() => []);
+  const folioIds = (folios || []).map((f) => f.id).filter(Boolean);
+
+  const paymentsByRes = await supabaseFetch<any[]>(`/payments?select=id&reservation_id=eq.${stayId}`).catch(() => []);
+  const paymentsByFolio =
+    folioIds.length > 0
+      ? await supabaseFetch<any[]>(`/payments?select=id&folio_id=in.(${folioIds.join(',')})`).catch(() => [])
+      : [];
+  const paymentIds = Array.from(
+    new Set([...(paymentsByRes || []), ...(paymentsByFolio || [])].map((p) => p.id).filter(Boolean))
+  );
+
+  if (paymentIds.length > 0) {
+    await supabaseFetch(`/refunds?payment_id=in.(${paymentIds.join(',')})`, { method: 'DELETE' }).catch(() => undefined);
+  }
+  if (folioIds.length > 0) {
+    await supabaseFetch(`/additional_charges?folio_id=in.(${folioIds.join(',')})`, { method: 'DELETE' }).catch(() => undefined);
+  }
+
+  await supabaseFetch(`/invoices?reservation_id=eq.${stayId}`, { method: 'DELETE' });
+  if (folioIds.length > 0) {
+    await supabaseFetch(`/invoices?folio_id=in.(${folioIds.join(',')})`, { method: 'DELETE' }).catch(() => undefined);
+  }
+
+  await supabaseFetch(`/payments?reservation_id=eq.${stayId}`, { method: 'DELETE' });
+  if (folioIds.length > 0) {
+    await supabaseFetch(`/payments?folio_id=in.(${folioIds.join(',')})`, { method: 'DELETE' }).catch(() => undefined);
+  }
+
+  await supabaseFetch(`/check_outs?reservation_id=eq.${stayId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/check_ins?reservation_id=eq.${stayId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/reservation_rooms?reservation_id=eq.${stayId}`, { method: 'DELETE' }).catch(() => undefined);
+  await supabaseFetch(`/folios?reservation_id=eq.${stayId}`, { method: 'DELETE' });
+  await supabaseFetch(`/booking_requests?converted_reservation_id=eq.${stayId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ converted_reservation_id: null }),
+  }).catch(() => undefined);
+
+  await supabaseFetch(`/reservations?id=eq.${stayId}`, { method: 'DELETE' });
+
+  if (res.booking_id) {
+    const siblingRes = await supabaseFetch<any[]>(
+      `/reservations?select=id&booking_id=eq.${res.booking_id}&limit=1`
+    ).catch(() => []);
+    if (!siblingRes || siblingRes.length === 0) {
+      await supabaseFetch(`/bookings?id=eq.${res.booking_id}`, { method: 'DELETE' }).catch(() => undefined);
+    }
+  }
+
+  let freedRoomId: string | undefined;
+  if (res.room_id) {
+    const activeInRoom = await supabaseFetch<any[]>(
+      `/reservations?select=id&room_id=eq.${res.room_id}&status=in.(checked_in,stayover,due_out)&limit=1`
+    ).catch(() => []);
+    if (!activeInRoom || activeInRoom.length === 0) {
+      await supabaseFetch(`/rooms?id=eq.${res.room_id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'vacant_clean' }),
+      }).catch(() => undefined);
+      freedRoomId = res.room_id;
+    }
+  }
+
+  let deletedGuest = false;
+  if (deleteGuestToo && res.guest_id) {
+    const remainingGuestRes = await supabaseFetch<any[]>(
+      `/reservations?select=id&guest_id=eq.${res.guest_id}&limit=1`
+    ).catch(() => []);
+    if (!remainingGuestRes || remainingGuestRes.length === 0) {
+      await deleteGuestCascade(propertyId, res.guest_id, true);
+      deletedGuest = true;
+    }
+  }
+
+  if (actorId) {
+    await supabaseFetch(`/audit_logs`, {
+      method: 'POST',
+      body: JSON.stringify({
+        hotel_id: propertyId,
+        property_id: propertyId,
+        actor_id: actorId,
+        action: 'admin_delete_stay',
+        entity_type: 'reservation',
+        entity_id: stayId,
+        old_value: {
+          guestId: res.guest_id,
+          roomId: res.room_id,
+          totalAmount: res.total_amount,
+          deletedGuest,
+        },
+      }),
+    }).catch(() => undefined);
+  }
+
+  return { deletedStayId: stayId, deletedGuest, freedRoomId };
+}
+
 // ============================================================================
 // MAIN ADAPTER ROUTER (100% REAL SUPABASE BACKEND)
 // ============================================================================
@@ -2203,8 +2401,20 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
     }
 
     if (method === 'DELETE' && guestId) {
-      await supabaseFetch(`/guests?id=eq.${guestId}`, { method: 'DELETE' });
-      return ok({ success: true }, config);
+      const actorId = await assertAdminDeletePermission(propertyId);
+      await deleteGuestCascade(propertyId, guestId);
+      await supabaseFetch(`/audit_logs`, {
+        method: 'POST',
+        body: JSON.stringify({
+          hotel_id: propertyId,
+          property_id: propertyId,
+          actor_id: actorId,
+          action: 'admin_delete_guest',
+          entity_type: 'guest',
+          entity_id: guestId,
+        }),
+      }).catch(() => undefined);
+      return ok({ success: true, deletedGuestId: guestId }, config);
     }
   }
 
@@ -2551,6 +2761,18 @@ export async function handleSupabaseAdapter(config: AxiosRequestConfig): Promise
 
       const updatedStays = await fetchStaysFromSupabase(propertyId, false);
       return ok({ success: true, stay: updatedStays.find((s) => s.id === stayId) }, config);
+    }
+
+    if (method === 'DELETE') {
+      const m = url.match(/\/stays\/([^/?]+)/);
+      const stayId = m?.[1];
+      if (!stayId) throw new Error('Stay ID is required.');
+      const deleteGuestToo =
+        params.deleteGuest === true ||
+        params.deleteGuest === 'true' ||
+        body.deleteGuest === true;
+      const result = await deleteStayCascade(propertyId, stayId, deleteGuestToo);
+      return ok({ success: true, ...result }, config);
     }
   }
 

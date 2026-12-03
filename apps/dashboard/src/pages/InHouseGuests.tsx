@@ -21,19 +21,24 @@ import {
   AlertTriangle,
   Download,
   Edit3,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useProperty } from '../context/PropertyContext';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ui/Toast';
 import type { StoredStay } from '../lib/supabaseAdapter';
 import AddGuestModal from '../components/front-desk/AddGuestModal';
 import CheckoutModal from '../components/front-desk/CheckOutModal';
 import BillInvoiceModal from '../components/billing/BillInvoiceModal';
 import EditBillModal from '../components/billing/EditBillModal';
+import AdminDeleteStayModal from '../components/billing/AdminDeleteStayModal';
 import { triggerDownload } from '../components/guests/AadhaarViewerModal';
 
 export default function InHouseGuests() {
   const { propertyId } = useProperty();
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -42,6 +47,7 @@ export default function InHouseGuests() {
   const [checkoutStay, setCheckoutStay] = useState<StoredStay | null>(null);
   const [invoiceStay, setInvoiceStay] = useState<StoredStay | null>(null);
   const [editStay, setEditStay] = useState<StoredStay | null>(null);
+  const [deleteStay, setDeleteStay] = useState<StoredStay | null>(null);
   const [detailsStay, setDetailsStay] = useState<StoredStay | null>(null);
   const [idDocStay, setIdDocStay] = useState<StoredStay | null>(null);
   const [addPaymentStay, setAddPaymentStay] = useState<StoredStay | null>(null);
@@ -355,6 +361,16 @@ export default function InHouseGuests() {
                         >
                           <LogOut size={13} /> Check Out
                         </button>
+
+                        {isAdmin && (
+                          <button
+                            onClick={() => setDeleteStay(guest)}
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 transition"
+                            title="Admin: Delete mistaken check-in, invoice & guest details"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -700,6 +716,13 @@ export default function InHouseGuests() {
           </div>
         </div>
       )}
+
+      {/* Admin-Only Delete Mistaken Stay & Guest Details Modal */}
+      <AdminDeleteStayModal
+        stay={deleteStay}
+        isOpen={Boolean(deleteStay)}
+        onClose={() => setDeleteStay(null)}
+      />
     </div>
   );
 }

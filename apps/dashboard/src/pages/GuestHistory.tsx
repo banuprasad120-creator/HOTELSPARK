@@ -14,18 +14,24 @@ import {
   Clock,
   Eye,
   Download,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useProperty } from '../context/PropertyContext';
+import { useAuth } from '../context/AuthContext';
 import type { StoredStay } from '../lib/supabaseAdapter';
 import BillInvoiceModal from '../components/billing/BillInvoiceModal';
 import AadhaarViewerModal from '../components/guests/AadhaarViewerModal';
+import AdminDeleteStayModal from '../components/billing/AdminDeleteStayModal';
 
 export default function GuestHistory() {
   const { propertyId } = useProperty();
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
   const [searchTerm, setSearchTerm] = useState('');
   const [invoiceStay, setInvoiceStay] = useState<StoredStay | null>(null);
   const [aadhaarStay, setAadhaarStay] = useState<StoredStay | null>(null);
+  const [deleteStay, setDeleteStay] = useState<StoredStay | null>(null);
 
   // Load stays from Supabase
   const { data: staysData } = useQuery({
@@ -207,6 +213,15 @@ export default function GuestHistory() {
                         >
                           <Eye size={13} /> View Aadhaar
                         </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => setDeleteStay(stay)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-bold text-xs transition shadow-2xs"
+                            title="Admin: Delete mistaken past invoice & stay"
+                          >
+                            <Trash2 size={13} /> Delete
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -254,6 +269,13 @@ export default function GuestHistory() {
           }}
         />
       )}
+
+      {/* Admin-Only Delete Past Invoice / Stay Modal */}
+      <AdminDeleteStayModal
+        stay={deleteStay}
+        isOpen={Boolean(deleteStay)}
+        onClose={() => setDeleteStay(null)}
+      />
     </div>
   );
 }

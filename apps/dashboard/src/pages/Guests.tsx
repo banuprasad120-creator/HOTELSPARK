@@ -32,6 +32,8 @@ import {
 } from '@telivityhaip/shared';
 import { api } from '../lib/api';
 import { useProperty } from '../context/PropertyContext';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../components/ui/Toast';
 import StatusBadge from '../components/ui/StatusBadge';
 import Modal from '../components/ui/Modal';
 import CreateGuestModal from '../components/guests/CreateGuestModal';
@@ -51,9 +53,30 @@ function guestListSearchParams(term: string): { search?: string; loyaltyNumber?:
 function GuestList() {
   const { t } = useTranslation();
   const { propertyId } = useProperty();
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [guestToDelete, setGuestToDelete] = useState<Guest | null>(null);
+
+  const deleteGuestMutation = useMutation({
+    mutationFn: (guestId: string) => api.delete(`/v1/guests/${guestId}`, { params: { propertyId } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['guests'] });
+      queryClient.invalidateQueries({ queryKey: ['stays'] });
+      queryClient.invalidateQueries({ queryKey: ['folios'] });
+      queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      toast('success', `Deleted guest ${guestToDelete?.firstName || ''} ${guestToDelete?.lastName || ''} and linked records.`);
+      setGuestToDelete(null);
+    },
+    onError: (err: any) => {
+      toast('error', err?.response?.data?.message || err?.message || 'Failed to delete guest.');
+    },
+  });
 
   const { data: propertyData } = useQuery({
     queryKey: ['properties', propertyId],
@@ -124,6 +147,9 @@ function GuestList() {
                 <th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase tracking-wider">{t('guests.registrationStatus')}</th>
               )}
               <th className="px-4 py-3 text-left text-xs font-semibold text-telivity-slate uppercase tracking-wider">{t('guests.flags')}</th>
+              {isAdmin && (
+                <th className="px-4 py-3 text-center text-xs font-semibold text-telivity-slate uppercase tracking-wider">Actions</th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -169,11 +195,24 @@ function GuestList() {
                   <td className="px-4 py-3">
                     {g.isDnr && <StatusBadge status="error" label="DNR" />}
                   </td>
+                  {isAdmin && (
+                    <td className="px-4 py-3 text-center" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => setGuestToDelete(g)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-bold text-xs transition"
+                        title="Admin: Delete mistaken guest details & linked invoices"
+                      >
+                        <Trash2 size={13} />
+                        <span>Delete</span>
+                      </button>
+                    </td>
+                  )}
                 </tr>
               );
             })}
             {guests.length === 0 && (
-              <tr><td colSpan={isBR ? 8 : 7} className="px-4 py-8 text-center text-sm text-telivity-mid-grey">{t('guests.noGuestsFound')}</td></tr>
+              <tr><td colSpan={(isBR ? 8 : 7) + (isAdmin ? 1 : 0)} className="px-4 py-8 text-center text-sm text-telivity-mid-grey">{t('guests.noGuestsFound')}</td></tr>
             )}
           </tbody>
         </table>
@@ -184,6 +223,46 @@ function GuestList() {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
       />
+
+      {/* Admin-Only Delete Guest Confirmation Modal */}
+      {guestToDelete && (
+        <Modal
+          open={Boolean(guestToDelete)}
+          onClose={() => setGuestToDelete(null)}
+          title="Delete Mistaken Guest Details (Admin)"
+        >
+          <div className="space-y-4 text-xs text-telivity-navy">
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-rose-900">
+              <AlertTriangle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Permanent Deletion</p>
+                <p className="text-rose-800/90 mt-0.5">
+                  This will permanently delete <strong>{guestToDelete.firstName} {guestToDelete.lastName}</strong>, their ID proof documents, and any linked mistaken invoices/stays.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setGuestToDelete(null)}
+                disabled={deleteGuestMutation.isPending}
+                className="px-4 py-2 rounded-xl border border-gray-200 font-semibold text-gray-600 hover:bg-gray-50 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteGuestMutation.mutate(guestToDelete.id)}
+                disabled={deleteGuestMutation.isPending}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-xs transition disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+                {deleteGuestMutation.isPending ? 'Deleting...' : 'Delete Guest & Invoices'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -193,6 +272,9 @@ function GuestDetail() {
   const { t, i18n } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const { propertyId } = useProperty();
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
+  const { toast } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -355,7 +437,15 @@ function GuestDetail() {
     mutationFn: () => api.delete(`/v1/guests/${id}`, { params: { propertyId } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['guests'] });
+      queryClient.invalidateQueries({ queryKey: ['stays'] });
+      queryClient.invalidateQueries({ queryKey: ['folios'] });
+      queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      toast('success', 'Guest and linked records deleted.');
       navigate('/guests');
+    },
+    onError: (err: any) => {
+      toast('error', err?.response?.data?.message || err?.message || 'Failed to delete guest.');
     },
   });
 
@@ -871,13 +961,15 @@ function GuestDetail() {
                 <AlertTriangle size={14} />
                 {guest.isDnr ? t('guests.removeDnr') : t('guests.markDnr')}
               </button>
-              <button
-                onClick={() => setDeleteConfirm(true)}
-                className="w-full flex items-center justify-center gap-2 border border-telivity-orange text-telivity-orange rounded-lg px-4 py-2 text-xs font-semibold hover:bg-telivity-orange/5"
-              >
-                <Trash2 size={14} />
-                {t('guests.deleteGuest')}
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => setDeleteConfirm(true)}
+                  className="w-full flex items-center justify-center gap-2 border border-telivity-orange text-telivity-orange rounded-lg px-4 py-2 text-xs font-semibold hover:bg-telivity-orange/5"
+                >
+                  <Trash2 size={14} />
+                  {t('guests.deleteGuest')}
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -23,6 +23,7 @@ import {
   Calendar,
   Home,
   Check,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { moneyString, requirePropertyId, requireCurrency } from '../lib/api-helpers';
@@ -38,6 +39,7 @@ import {
   worldlineSyncToast,
 } from '../lib/worldline-sync';
 import { useProperty } from '../context/PropertyContext';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ui/Toast';
 import StatusBadge from '../components/ui/StatusBadge';
 import Modal from '../components/ui/Modal';
@@ -47,6 +49,7 @@ import { WorldlineCard } from '../components/payment/WorldlineCard';
 import type { StoredStay } from '../lib/supabaseAdapter';
 import BillInvoiceModal from '../components/billing/BillInvoiceModal';
 import EditBillModal from '../components/billing/EditBillModal';
+import AdminDeleteStayModal from '../components/billing/AdminDeleteStayModal';
 
 interface PaymentClientConfig {
   provider?: string;
@@ -122,6 +125,8 @@ const REFUNDABLE_STATUSES = new Set(['captured', 'settled', 'partially_refunded'
 function FolioList() {
   const { t } = useTranslation();
   const { propertyId } = useProperty();
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -134,6 +139,7 @@ function FolioList() {
   // Modals state
   const [selectedStayForInvoice, setSelectedStayForInvoice] = useState<StoredStay | null>(null);
   const [selectedStayForEdit, setSelectedStayForEdit] = useState<StoredStay | null>(null);
+  const [deleteStay, setDeleteStay] = useState<StoredStay | null>(null);
   const [quickSettleStay, setQuickSettleStay] = useState<StoredStay | null>(null);
   const [settlePaymentMethod, setSettlePaymentMethod] = useState<'CASH' | 'UPI' | 'CARD'>('CASH');
   const [settling, setSettling] = useState(false);
@@ -549,6 +555,18 @@ function FolioList() {
                             <span>Settle</span>
                           </button>
                         )}
+
+                        {/* Admin-Only Delete Invoice & Stay */}
+                        {isAdmin && (
+                          <button
+                            onClick={() => setDeleteStay(stay)}
+                            className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white font-bold text-[11px] border border-rose-200 transition"
+                            title="Admin: Delete mistaken invoice, stay, and optionally guest details"
+                          >
+                            <Trash2 size={13} />
+                            <span>Delete</span>
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -675,6 +693,14 @@ function FolioList() {
           </div>
         </Modal>
       )}
+
+      {/* Admin-Only Delete Invoice & Stay Confirmation Modal */}
+      <AdminDeleteStayModal
+        stay={deleteStay}
+        isOpen={Boolean(deleteStay)}
+        onClose={() => setDeleteStay(null)}
+        onDeleted={() => refetchStays()}
+      />
     </div>
   );
 }
